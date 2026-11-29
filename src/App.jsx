@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
+import AssetPanel from './components/AssetPanel'
 import IconRail from './components/IconRail'
 import PropertiesPanel from './components/PropertiesPanel'
 import StoryPoster from './components/StoryPoster'
@@ -16,6 +17,8 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [activeTool, setActiveTool] = useState('text')
+  const [uploadedAssets, setUploadedAssets] = useState([])
   const { design, updateDesign, undo, redo, canUndo, canRedo } = useDesignHistory(defaultDesign)
 
   const handleGenerate = async () => {
@@ -60,6 +63,8 @@ export default function App() {
         description: description.trim(),
         illustration: getIllustration(nextTopic),
         showIllustration: true,
+        assetId: null,
+        assetSrc: null,
       })
     } catch (err) {
       setError(err.message || 'Could not generate the story. Please try again.')
@@ -85,21 +90,34 @@ export default function App() {
     })
   }
 
+  const handleUploadAsset = (asset) => {
+    setUploadedAssets((current) => [asset, ...current])
+  }
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-workspace font-sans text-ink">
       <div className="flex min-h-0 min-w-[1100px] flex-1 flex-col">
         <TopNavbar onPreview={() => setPreviewOpen(true)} />
 
         <div className="flex min-h-0 flex-1">
-          <IconRail />
-          <TopicPanel
-            topic={topic}
-            onTopicChange={setTopic}
-            onGenerate={handleGenerate}
-            isGenerating={isGenerating}
-            error={error}
-            design={design}
-          />
+          <IconRail activeTool={activeTool} onToolChange={setActiveTool} />
+          {activeTool === 'images' ? (
+            <AssetPanel
+              design={design}
+              updateDesign={updateDesign}
+              uploadedAssets={uploadedAssets}
+              onUpload={handleUploadAsset}
+            />
+          ) : (
+            <TopicPanel
+              topic={topic}
+              onTopicChange={setTopic}
+              onGenerate={handleGenerate}
+              isGenerating={isGenerating}
+              error={error}
+              design={design}
+            />
+          )}
           <Workspace
             design={design}
             isGenerating={isGenerating}

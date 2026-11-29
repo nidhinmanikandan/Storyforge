@@ -64,6 +64,10 @@ export const defaultDesign = {
   alignment: 'left',
   illustration: 'tree',
   showIllustration: true,
+  assetId: null,
+  assetSrc: null,
+  illustrationSize: 100,
+  illustrationOpacity: 100,
 }
 
 export function getIllustration(topic = '') {

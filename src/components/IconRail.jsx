@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import {
   Image,
   LayoutTemplate,
@@ -16,9 +15,7 @@ const tools = [
   { id: 'ai', label: 'Generate', icon: Sparkles },
 ]
 
-export default function IconRail() {
-  const [active, setActive] = useState('text')
-
+export default function IconRail({ activeTool = 'text', onToolChange }) {
   return (
     <nav
       aria-label="Editor tools"
@@ -31,15 +28,15 @@ export default function IconRail() {
             type="button"
             title={label}
             aria-label={label}
-            aria-pressed={active === id}
-            onClick={() => setActive(id)}
+            aria-pressed={activeTool === id}
+            onClick={() => onToolChange?.(id)}
             className={`relative flex h-10 w-10 items-center justify-center rounded-lg transition-colors ${
-              active === id
+              activeTool === id
                 ? 'bg-card text-accent'
                 : 'text-faint hover:bg-card hover:text-ink'
             }`}
           >
-            {active === id && (
+            {activeTool === id && (
               <span className="absolute -left-3 h-5 w-[2px] rounded-full bg-accent" />
             )}
             <Icon size={18} strokeWidth={1.7} />

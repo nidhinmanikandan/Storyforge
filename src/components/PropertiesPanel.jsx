@@ -214,10 +214,43 @@ function DesignTab({ design, updateDesign, onGenerateVariation }) {
             <SelectField
               ariaLabel="Illustration type"
               value={design.illustration}
-              onChange={(illustration) => updateDesign({ illustration })}
+              onChange={(illustration) => updateDesign({ illustration, assetId: null, assetSrc: null })}
               options={illustrations}
             />
           </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[10px] text-faint">Illustration size</span>
+              <span className="text-[11px] text-ink">{design.illustrationSize}%</span>
+            </div>
+            <input
+              type="range"
+              min="40"
+              max="140"
+              value={design.illustrationSize}
+              onChange={(event) => updateDesign({ illustrationSize: Number(event.target.value) })}
+              className="w-full"
+              aria-label="Illustration size"
+            />
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[10px] text-faint">Illustration opacity</span>
+              <span className="text-[11px] text-ink">{design.illustrationOpacity}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={design.illustrationOpacity}
+              onChange={(event) => updateDesign({ illustrationOpacity: Number(event.target.value) })}
+              className="w-full"
+              aria-label="Illustration opacity"
+            />
+          </div>
+
           <label className="flex items-center justify-between rounded-lg border border-line bg-card px-3 py-2.5 text-[12px] text-ink">
             <span>Show illustration</span>
             <input
