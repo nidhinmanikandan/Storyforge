@@ -1,0 +1,50 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Poppins:wght@300;400;500&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --color-nav: #181818;
+  --color-panel: #1c1c1c;
+  --color-workspace: #242424;
+  --color-card: #2a2a2a;
+  --color-line: #383838;
+  --color-accent: #4fff42;
+  --color-ink: #f4f4f4;
+  --color-muted: #a0a0a0;
+  --color-faint: #707070;
+
+  --font-sans: 'Google Sans', 'Inter', 'Poppins', system-ui, sans-serif;
+}
+
+:root {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-workspace);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a transparent;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+::selection {
+  background: var(--color-accent);
+  color: #0e0e0e;
+}
+
+input[type='range'] {
+  accent-color: var(--color-accent);
+}
+
+button {
+  cursor: pointer;
+}
