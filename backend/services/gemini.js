@@ -108,12 +108,15 @@ const designPlanSchema = {
 
 function cleanText(value, max = 120) {
   if (typeof value !== "string") return "";
-  return value
-    .replace(/[\u0000-\u001f<>]/g, " ")
-    .replace(/`/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+  const cleaned = Array.from(value)
+    .map((character) => {
+      const code = character.codePointAt(0);
+      if (code < 32 || character === "<" || character === ">") return " ";
+      if (character === "`") return "";
+      return character;
+    })
+    .join("");
+  return cleaned.replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 function sanitizeSettings(raw) {

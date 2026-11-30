@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
-import { Search, Upload } from 'lucide-react'
+import { Search, Settings2, Upload, X } from 'lucide-react'
 import { assetCategories, assetLibrary } from '../data/assetLibrary'
+import { normalizeAssetMetadata } from '../data/aiDesignMetadata'
 
 const acceptedTypes = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp']
 const acceptedExtensions = ['svg', 'png', 'jpg', 'jpeg', 'webp']
@@ -15,11 +16,13 @@ function readAsDataUrl(file) {
   })
 }
 
-export default function AssetPanel({ uploadedAssets = [], onUpload, onAddAsset }) {
+export default function AssetPanel({ uploadedAssets = [], onUpload, onUpdateAsset, onAddAsset }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [error, setError] = useState('')
   const [lastAddedId, setLastAddedId] = useState(null)
+  const [editingAssetId, setEditingAssetId] = useState(null)
+  const [draft, setDraft] = useState(null)
   const fileInputRef = useRef(null)
 
   const assets = useMemo(
@@ -41,6 +44,43 @@ export default function AssetPanel({ uploadedAssets = [], onUpload, onAddAsset }
   const addAsset = (asset) => {
     onAddAsset?.(asset)
     setLastAddedId(asset.id)
+  }
+
+  const categoryOptions = useMemo(
+    () => [
+      ...assetCategories.filter((item) => item.id !== 'all'),
+      ...(assetCategories.some((item) => item.id === 'uploads')
+        ? []
+        : [{ id: 'uploads', label: 'Uploads' }]),
+    ],
+    [],
+  )
+
+  const editingAsset = assets.find((asset) => asset.id === editingAssetId) || null
+
+  const openDetails = (asset) => {
+    const metadata = normalizeAssetMetadata(asset)
+    setDraft({
+      name: metadata.name,
+      category: metadata.category,
+      type: metadata.type,
+      tags: metadata.tags.join(', '),
+      description: metadata.description,
+    })
+    setEditingAssetId(asset.id)
+  }
+
+  const saveDetails = (event) => {
+    event.preventDefault()
+    if (!editingAsset || !draft) return
+    onUpdateAsset?.(editingAsset.id, {
+      name: draft.name.trim() || editingAsset.name,
+      category: draft.category,
+      type: draft.type.trim() || editingAsset.type,
+      tags: [...new Set(draft.tags.split(',').map((tag) => tag.trim()).filter(Boolean))],
+      description: draft.description.trim(),
+    })
+    setEditingAssetId(null)
   }
 
   const handleFiles = async (fileList) => {
@@ -146,40 +186,53 @@ export default function AssetPanel({ uploadedAssets = [], onUpload, onAddAsset }
           <div className="grid grid-cols-3 gap-2.5">
             {filteredAssets.map((asset) => {
               const selected = lastAddedId === asset.id
+              const isUploaded = uploadedAssets.some((item) => item.id === asset.id)
               return (
-                <button
-                  key={asset.id}
-                  type="button"
-                  draggable
-                  title={`Add ${asset.name} to canvas`}
-                  aria-pressed={selected}
-                  onClick={() => addAsset(asset)}
-                  onDragStart={(event) => {
-                    event.dataTransfer.effectAllowed = 'copy'
-                    event.dataTransfer.setData('text/plain', asset.id)
-                  }}
-                  className={`rounded-lg border p-1.5 text-left transition-colors ${
-                    selected
-                      ? 'border-accent bg-card'
-                      : 'border-line bg-card hover:border-[#555]'
-                  }`}
-                >
-                  <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md bg-[#222] p-2">
-                    <img
-                      src={asset.src}
-                      alt=""
-                      draggable={false}
-                      className="h-full w-full object-contain"
-                    />
-                  </div>
-                  <p
-                    className={`mt-1.5 truncate text-center text-[10px] ${
-                      selected ? 'text-accent' : 'text-muted'
+                <div key={asset.id} className="relative">
+                  <button
+                    type="button"
+                    draggable
+                    title={`Add ${asset.name} to canvas`}
+                    aria-pressed={selected}
+                    onClick={() => addAsset(asset)}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'copy'
+                      event.dataTransfer.setData('text/plain', asset.id)
+                    }}
+                    className={`w-full rounded-lg border p-1.5 text-left transition-colors ${
+                      selected
+                        ? 'border-accent bg-card'
+                        : 'border-line bg-card hover:border-[#555]'
                     }`}
                   >
-                    {asset.name}
-                  </p>
-                </button>
+                    <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md bg-[#222] p-2">
+                      <img
+                        src={asset.src}
+                        alt=""
+                        draggable={false}
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                    <p
+                      className={`mt-1.5 truncate text-center text-[10px] ${
+                        selected ? 'text-accent' : 'text-muted'
+                      }`}
+                    >
+                      {asset.name}
+                    </p>
+                  </button>
+                  {isUploaded && (
+                    <button
+                      type="button"
+                      title={`Edit details for ${asset.name}`}
+                      aria-label={`Edit details for ${asset.name}`}
+                      onClick={() => openDetails(asset)}
+                      className="absolute right-1.5 top-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-md border border-line bg-panel/90 text-muted transition-colors hover:text-accent"
+                    >
+                      <Settings2 size={12} strokeWidth={1.8} />
+                    </button>
+                  )}
+                </div>
               )
             })}
           </div>
@@ -234,6 +287,126 @@ export default function AssetPanel({ uploadedAssets = [], onUpload, onAddAsset }
           }}
         />
       </div>
+
+      {editingAsset && draft && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+          onClick={() => setEditingAssetId(null)}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Asset details"
+            onSubmit={saveDetails}
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-[360px] rounded-xl border border-line bg-panel p-5 shadow-[0_24px_70px_rgba(0,0,0,0.6)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-[14px] font-medium text-ink">Asset details</h3>
+                <p className="mt-1 text-[11px] leading-relaxed text-faint">
+                  Descriptive metadata helps AI choose relevant assets. Image data is never sent to
+                  Gemini.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close dialog"
+                onClick={() => setEditingAssetId(null)}
+                className="rounded-md p-1 text-faint transition-colors hover:bg-card hover:text-ink"
+              >
+                <X size={16} strokeWidth={1.8} />
+              </button>
+            </div>
+
+            <label className="mt-5 block">
+              <span className="mb-1.5 block text-[10px] uppercase tracking-[0.16em] text-faint">
+                Name
+              </span>
+              <input
+                autoFocus
+                value={draft.name}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                className="h-10 w-full rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1.5 block text-[10px] uppercase tracking-[0.16em] text-faint">
+                  Category
+                </span>
+                <select
+                  value={draft.category}
+                  onChange={(event) => setDraft({ ...draft, category: event.target.value })}
+                  className="h-10 w-full rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent"
+                >
+                  {!categoryOptions.some((item) => item.id === draft.category) && (
+                    <option value={draft.category}>{draft.category}</option>
+                  )}
+                  {categoryOptions.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-[10px] uppercase tracking-[0.16em] text-faint">
+                  Type
+                </span>
+                <input
+                  value={draft.type}
+                  onChange={(event) => setDraft({ ...draft, type: event.target.value })}
+                  className="h-10 w-full rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent"
+                />
+              </label>
+            </div>
+
+            <label className="mt-3 block">
+              <span className="mb-1.5 block text-[10px] uppercase tracking-[0.16em] text-faint">
+                Tags <span className="normal-case tracking-normal">(comma separated)</span>
+              </span>
+              <input
+                value={draft.tags}
+                onChange={(event) => setDraft({ ...draft, tags: event.target.value })}
+                placeholder="nature, illustration"
+                className="h-10 w-full rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent"
+              />
+            </label>
+
+            <label className="mt-3 block">
+              <span className="mb-1.5 block text-[10px] uppercase tracking-[0.16em] text-faint">
+                Description
+              </span>
+              <textarea
+                value={draft.description}
+                onChange={(event) => setDraft({ ...draft, description: event.target.value })}
+                rows={3}
+                maxLength={200}
+                placeholder="A short description of this asset"
+                className="w-full resize-none rounded-lg border border-line bg-card px-3 py-2 text-[12px] leading-relaxed text-ink outline-none focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingAssetId(null)}
+                className="h-9 rounded-lg border border-line bg-card px-4 text-[11px] text-muted transition-colors hover:text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="h-9 rounded-lg bg-accent px-4 text-[11px] font-medium text-black transition-[filter] hover:brightness-95"
+              >
+                Save details
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </aside>
   )
 }

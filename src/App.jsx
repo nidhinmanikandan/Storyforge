@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
+import AIDesignPanel from './components/AIDesignPanel'
 import AssetPanel from './components/AssetPanel'
 import ElementsPanel from './components/ElementsPanel'
 import IconRail from './components/IconRail'
@@ -17,6 +18,7 @@ import useLayerEditor from './hooks/useLayerEditor'
 import { assetLibrary } from './data/assetLibrary'
 import { defaultDocument } from './data/defaultLayers'
 import { paletteKeys } from './data/templates'
+import { applyAiDesignPlan } from './utils/aiDesignUtils'
 import { isTypingTarget } from './utils/layerUtils'
 import { instantiateTemplateDocument } from './utils/templateUtils'
 
@@ -36,13 +38,20 @@ export default function App() {
     updateDesign,
     beginGesture,
     commitGesture,
+    cancelGesture,
     undo,
     redo,
     canUndo,
     canRedo,
   } = useDesignHistory(migrateDocumentContentRoles(defaultDocument))
 
-  const editor = useLayerEditor({ design, updateDesign, beginGesture, commitGesture })
+  const editor = useLayerEditor({
+    design,
+    updateDesign,
+    beginGesture,
+    commitGesture,
+    cancelGesture,
+  })
 
   const interaction = useCanvasInteraction({
     design,
@@ -203,6 +212,41 @@ export default function App() {
     }
   }
 
+  const handleApplyAiDesign = ({ plan, settings, templates, assets }) => {
+    const baseDesign = editor.cancelTextEdit() || design
+    const result = applyAiDesignPlan({
+      design: baseDesign,
+      plan,
+      settings,
+      templates,
+      assets,
+    })
+
+    if (result.assetsToAdd.length) {
+      setUploadedAssets((current) => {
+        const ids = new Set(current.map((asset) => asset.id))
+        const sources = new Set(current.map((asset) => asset.src))
+        const additions = result.assetsToAdd.filter(
+          (asset) =>
+            !assetLibrary.some((item) => item.id === asset.id) &&
+            !ids.has(asset.id) &&
+            !sources.has(asset.src),
+        )
+        return additions.length ? [...additions, ...current] : current
+      })
+    }
+
+    updateDesign(() => result.design)
+    editor.setSelectedId(null)
+    return result
+  }
+
+  const handleUpdateAsset = (id, patch) => {
+    setUploadedAssets((current) =>
+      current.map((asset) => (asset.id === id ? { ...asset, ...patch } : asset)),
+    )
+  }
+
   const editorProps = {
     interactive: true,
     selectedId: editor.selectedId,
@@ -235,7 +279,16 @@ export default function App() {
       <AssetPanel
         uploadedAssets={uploadedAssets}
         onUpload={handleUploadAsset}
+        onUpdateAsset={handleUpdateAsset}
         onAddAsset={editor.addAssetLayer}
+      />
+    )
+  } else if (activeTool === 'ai') {
+    sidePanel = (
+      <AIDesignPanel
+        design={design}
+        uploadedAssets={uploadedAssets}
+        onApply={handleApplyAiDesign}
       />
     )
   } else if (activeTool === 'elements') {

@@ -13,7 +13,13 @@ import {
   reorderLayer,
 } from '../utils/layerUtils'
 
-export default function useLayerEditor({ design, updateDesign, beginGesture, commitGesture }) {
+export default function useLayerEditor({
+  design,
+  updateDesign,
+  beginGesture,
+  commitGesture,
+  cancelGesture,
+}) {
   const [selectedId, setSelectedId] = useState(null)
   const [editingId, setEditingId] = useState(null)
   const layers = design.layers || []
@@ -205,6 +211,12 @@ export default function useLayerEditor({ design, updateDesign, beginGesture, com
     [commitGesture],
   )
 
+  const cancelTextEdit = useCallback(() => {
+    if (!editingId) return null
+    setEditingId(null)
+    return cancelGesture()
+  }, [cancelGesture, editingId])
+
   return {
     layers,
     selectedId,
@@ -228,5 +240,6 @@ export default function useLayerEditor({ design, updateDesign, beginGesture, com
     beginTextEdit,
     updateText,
     finishTextEdit,
+    cancelTextEdit,
   }
 }

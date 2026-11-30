@@ -46,7 +46,7 @@ app.post('/api/design', async (req, res) => {
   }
 })
 
-app.use((error, req, res, next) => {
+app.use((error, req, res, _next) => {
   if (error instanceof SyntaxError && 'body' in error) {
     return res.status(400).json({ error: 'Invalid JSON body.' })
   }

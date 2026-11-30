@@ -191,5 +191,5 @@ export function instantiateTemplateDocumentWithIdMap(document) {
     )
   }
 
-  return next
+  return { document: next, idMap }
 }

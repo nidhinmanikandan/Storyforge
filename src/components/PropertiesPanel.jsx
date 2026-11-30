@@ -17,6 +17,7 @@ import {
   Unlock,
 } from 'lucide-react'
 import PanelSection from './ui/PanelSection'
+import { COLOR_ROLES } from '../data/aiDesignMetadata'
 import { CONTENT_ROLES, getContentRole } from '../data/contentRoles'
 import { illustrations, layouts, paletteKeys, palettes } from '../data/templates'
 
@@ -433,6 +434,57 @@ function VectorProperties({ layer, onUpdate }) {
   )
 }
 
+function AIControls({ layer, onUpdate }) {
+  const isImageLayer = layer.type === 'image' || layer.type === 'svg'
+  const isColorEligible = ['text', 'shape', 'svg', 'background'].includes(layer.type)
+  const disabled = Boolean(layer.locked)
+
+  return (
+    <PanelSection title="AI controls">
+      <div className="space-y-2.5">
+        {isImageLayer && (
+          <label className="flex items-center justify-between gap-3 rounded-lg border border-line bg-card px-3 py-2">
+            <span className="text-[11px] text-muted">AI replaceable</span>
+            <input
+              type="checkbox"
+              checked={layer.aiReplaceable === true}
+              disabled={disabled}
+              onChange={(event) => onUpdate({ aiReplaceable: event.target.checked })}
+              className="h-4 w-4 accent-[#4FFF42]"
+            />
+          </label>
+        )}
+
+        {isColorEligible && (
+          <SelectField
+            label="Color role"
+            value={layer.colorRole || ''}
+            disabled={disabled}
+            ariaLabel="Color role"
+            onChange={(colorRole) => onUpdate({ colorRole: colorRole || null })}
+            options={[{ value: '', label: 'None' }, ...COLOR_ROLES]}
+          />
+        )}
+
+        <label className="flex items-center justify-between gap-3 rounded-lg border border-line bg-card px-3 py-2">
+          <span className="text-[11px] text-muted">Protected from AI</span>
+          <input
+            type="checkbox"
+            checked={layer.aiProtected === true}
+            disabled={disabled}
+            onChange={(event) => onUpdate({ aiProtected: event.target.checked })}
+            className="h-4 w-4 accent-[#4FFF42]"
+          />
+        </label>
+
+        <p className="text-[10px] leading-relaxed text-faint">
+          Locked and protected layers are never changed. Static text is never rewritten.
+        </p>
+      </div>
+    </PanelSection>
+  )
+}
+
 function DocumentSettings({ design, onPaletteChange, onLayoutChange, onGenerateVariation }) {
   const palette = palettes[design.palette] || palettes.sage
 
@@ -615,6 +667,7 @@ export default function PropertiesPanel({
                 />
               </PanelSection>
             )}
+            <AIControls layer={selectedLayer} onUpdate={updateSelected} />
             <ArrangeSection
               layer={selectedLayer}
               onArrange={(action) => onArrange(selectedLayer.id, action)}

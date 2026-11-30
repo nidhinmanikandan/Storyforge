@@ -51,8 +51,9 @@ export default function useDesignHistory(initialDesign) {
   function cancelGesture() {
     const base = gestureBase.current
     gestureBase.current = null
-    if (!base) return
+    if (!base) return null
     setHistory((current) => ({ ...current, present: base }))
+    return base
   }
 
   function undo() {
