@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img">
+
+  <circle cx="40" cy="40" r="5" fill="#B7CBB4"/>
+  <circle cx="40" cy="80" r="5" fill="#B7CBB4"/>
+  <circle cx="40" cy="120" r="5" fill="#B7CBB4"/>
+  <circle cx="40" cy="160" r="5" fill="#B7CBB4"/>
+  <circle cx="80" cy="40" r="5" fill="#B7CBB4"/>
+  <circle cx="80" cy="80" r="5" fill="#B7CBB4"/>
+  <circle cx="80" cy="120" r="5" fill="#B7CBB4"/>
+  <circle cx="80" cy="160" r="5" fill="#B7CBB4"/>
+  <circle cx="120" cy="40" r="5" fill="#B7CBB4"/>
+  <circle cx="120" cy="80" r="5" fill="#B7CBB4"/>
+  <circle cx="120" cy="120" r="5" fill="#B7CBB4"/>
+  <circle cx="120" cy="160" r="5" fill="#B7CBB4"/>
+  <circle cx="160" cy="40" r="5" fill="#B7CBB4"/>
+  <circle cx="160" cy="80" r="5" fill="#B7CBB4"/>
+  <circle cx="160" cy="120" r="5" fill="#B7CBB4"/>
+  <circle cx="160" cy="160" r="5" fill="#B7CBB4"/>
+</svg>

@@ -1,5 +1,5 @@
-import { assetLibrary } from '../data/assetLibrary'
-import { builtInTemplates } from '../data/builtInTemplates'
+import { assetLibrary } from '../data/assetLibrary.js'
+import { builtInTemplates } from '../data/builtInTemplates.js'
 import {
   ALLOWED_FONT_FAMILIES,
   DEFAULT_AUTOMATION_SETTINGS,
@@ -7,8 +7,9 @@ import {
   normalizeAssetMetadata,
   normalizeTemplateMetadata,
   templateLayerSlots,
-} from '../data/aiDesignMetadata'
-import { hydrateTemplates, loadTemplates } from './templateStorage'
+} from '../data/aiDesignMetadata.js'
+import { hydrateTemplates, loadTemplates } from './templateStorage.js'
+import { parsePromptHints, scoreAssetRelevance } from '../../shared/creativePrompt.js'
 
 const MAX_TEMPLATES = 8
 const MAX_ASSETS = 24
@@ -23,7 +24,13 @@ function hasFullDocument(document) {
   return Boolean(document && Array.isArray(document.layers) && document.layers.length > 0)
 }
 
-export async function buildAiDesignContext({ design, uploadedAssets = [], settings } = {}) {
+export async function buildAiDesignContext({
+  design,
+  uploadedAssets = [],
+  settings,
+  prompt = '',
+  style = 'auto',
+} = {}) {
   const saved = loadTemplates().templates || []
   const candidates = [...saved, ...builtInTemplates].filter((template) => {
     const metadata = normalizeTemplateMetadata(template)
@@ -63,12 +70,19 @@ export async function buildAiDesignContext({ design, uploadedAssets = [], settin
     })
     .filter(Boolean)
 
+  const hints = parsePromptHints(prompt, style)
   const allAssets = [...uploadedAssets, ...assetLibrary].filter(
     (asset) => asset && typeof asset.id === 'string' && typeof asset.src === 'string',
   )
-  const assetsForApply = allAssets
-    .filter((asset) => !/^blob:/i.test(asset.src))
-    .slice(0, MAX_ASSETS)
+  const usableAssets = allAssets.filter((asset) => !/^blob:/i.test(asset.src))
+  // Explicit subject requirements must not be crowded out by the candidate cap.
+  if (hints.assetSubject) {
+    usableAssets.sort(
+      (a, b) =>
+        scoreAssetRelevance(b, hints.assetSubject) - scoreAssetRelevance(a, hints.assetSubject),
+    )
+  }
+  const assetsForApply = usableAssets.slice(0, MAX_ASSETS)
   const assetIds = new Set(assetsForApply.map((asset) => asset.id))
   const metadataAssets = assetsForApply.map((asset) => {
     const metadata = normalizeAssetMetadata(asset)

@@ -7,6 +7,7 @@ import {
 } from '../data/aiDesignMetadata'
 import { requestDesignPlan } from '../utils/aiDesignApi'
 import { buildAiDesignContext } from '../utils/aiDesignContext'
+import { buildDesignDecisions } from '../utils/aiDesignUtils'
 
 const isDev = import.meta.env.DEV
 function devLog(label, details) {
@@ -31,7 +32,9 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
   const [previous, setPrevious] = useState(null)
+  const [variationCount, setVariationCount] = useState(0)
 
+  const contextRef = useRef({ templates: [], assets: [] })
   const requestRef = useRef(0)
   const controllerRef = useRef(null)
   const mountedRef = useRef(true)
@@ -69,8 +72,16 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
       setResult(null)
 
       try {
-        const context = await buildAiDesignContext({ design, uploadedAssets, settings })
+        const context = await buildAiDesignContext({
+          design,
+          uploadedAssets,
+          settings,
+          prompt: cleanPrompt,
+          style,
+        })
         if (!isCurrent(requestId, controller)) return
+        contextRef.current = { templates: context.templates, assets: context.assets }
+        setVariationCount(0)
 
         const payload = {
           prompt: cleanPrompt,
@@ -110,8 +121,11 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
         const applied = onApply?.({
           plan,
           settings,
+          style,
           templates: context.templates,
           assets: context.assets,
+          variationSeed: 0,
+          previousComposition: null,
         })
 
         if (!isCurrent(requestId, controller)) return
@@ -120,7 +134,7 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
           summary: resultPayload.summary,
           warnings: resultPayload.warnings,
         })
-        setResult(resultPayload)
+        setResult({ ...resultPayload, plan })
         setPrevious({
           templateId: resultPayload.summary?.templateId || null,
           paletteId: resultPayload.summary?.paletteId || null,
@@ -150,21 +164,34 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
     setError('')
   }
 
+  // Purely visual variations reuse the existing plan and content locally, so
+  // no additional Gemini request is needed.
+  const handleLocalVariation = useCallback(() => {
+    if (!result?.plan || busy) return
+    const nextSeed = variationCount + 1
+    const applied = onApply?.({
+      plan: result.plan,
+      settings,
+      style,
+      templates: contextRef.current.templates,
+      assets: contextRef.current.assets,
+      variationSeed: nextSeed,
+      previousComposition: result.summary?.appliedComposition || null,
+    })
+    if (!applied) return
+    setVariationCount(nextSeed)
+    setResult({ ...applied, plan: result.plan })
+    setPrevious({
+      templateId: applied.summary?.templateId || null,
+      paletteId: applied.summary?.paletteId || null,
+      assetIds: applied.summary?.assetIds || [],
+    })
+  }, [busy, onApply, result, settings, style, variationCount])
+
   const summary = result?.summary || {}
   const warnings = result?.warnings || []
-  const decisions = [
-    { label: 'Template', value: summary.templateName || 'Unchanged' },
-    { label: 'Palette', value: summary.paletteLabel || 'Unchanged' },
-    {
-      label: 'Assets',
-      value: summary.assetNames?.length ? summary.assetNames.join(', ') : 'Unchanged',
-    },
-    {
-      label: 'Content',
-      value: summary.contentApplied ? 'Generated copy inserted' : 'Unchanged',
-    },
-    { label: 'Typography', value: summary.typographyApplied ? 'Customized' : 'Unchanged' },
-  ]
+  const unmetRequirements = summary.unmetRequirements || []
+  const decisions = buildDesignDecisions(summary, result?.plan)
 
   const inputClass =
     'h-9 w-full appearance-none rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-50'
@@ -316,6 +343,18 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
                 {summary.reasoning}
               </p>
             )}
+            {unmetRequirements.length > 0 && (
+              <div className="mt-3 space-y-1.5 border-t border-line pt-3">
+                <p className="text-[10px] uppercase tracking-[0.12em] text-[#f0a35e]">
+                  Unmet requirements
+                </p>
+                {unmetRequirements.map((requirement) => (
+                  <p key={requirement} className="text-[10px] leading-relaxed text-[#f0a35e]">
+                    {requirement}
+                  </p>
+                ))}
+              </div>
+            )}
             {warnings.length > 0 && (
               <div className="mt-3 space-y-1.5 border-t border-line pt-3">
                 {warnings.map((warning) => (
@@ -325,15 +364,25 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
                 ))}
               </div>
             )}
-            <button
-              type="button"
-              onClick={() => handleGenerate(true)}
-              disabled={busy || !prompt.trim()}
-              className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-line bg-panel text-[11px] text-ink transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <RefreshCw size={13} strokeWidth={1.8} />
-              Generate Another Variation
-            </button>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={handleLocalVariation}
+                disabled={busy || !result?.plan?.content}
+                className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border border-accent bg-panel text-[11px] text-accent transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <RefreshCw size={13} strokeWidth={1.8} />
+                Another composition
+              </button>
+              <button
+                type="button"
+                onClick={() => handleGenerate(true)}
+                disabled={busy || !prompt.trim()}
+                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line bg-panel px-2.5 text-[10px] text-muted transition-colors hover:border-accent hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                New content
+              </button>
+            </div>
           </section>
         )}
       </div>

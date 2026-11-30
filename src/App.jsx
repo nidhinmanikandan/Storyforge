@@ -18,7 +18,8 @@ import useLayerEditor from './hooks/useLayerEditor'
 import { assetLibrary } from './data/assetLibrary'
 import { defaultDocument } from './data/defaultLayers'
 import { paletteKeys } from './data/templates'
-import { applyAiDesignPlan } from './utils/aiDesignUtils'
+import { applyIntelligentDesign } from './designEngine'
+
 import { isTypingTarget } from './utils/layerUtils'
 import { instantiateTemplateDocument } from './utils/templateUtils'
 
@@ -212,14 +213,25 @@ export default function App() {
     }
   }
 
-  const handleApplyAiDesign = ({ plan, settings, templates, assets }) => {
+  const handleApplyAiDesign = ({
+    plan,
+    settings,
+    templates,
+    assets,
+    style = 'auto',
+    variationSeed = 0,
+    previousComposition = null,
+  }) => {
     const baseDesign = editor.cancelTextEdit() || design
-    const result = applyAiDesignPlan({
+    const result = applyIntelligentDesign({
       design: baseDesign,
       plan,
       settings,
-      templates,
+      style,
       assets,
+      templates,
+      variationSeed,
+      previousComposition,
     })
 
     if (result.assetsToAdd.length) {

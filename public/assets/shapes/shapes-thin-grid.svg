@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img">
+
+  <path d="M40 20v160M20 40h160" stroke="#B7CBB4" stroke-width="2"/>
+  <path d="M80 20v160M20 80h160" stroke="#B7CBB4" stroke-width="2"/>
+  <path d="M120 20v160M20 120h160" stroke="#B7CBB4" stroke-width="2"/>
+  <path d="M160 20v160M20 160h160" stroke="#B7CBB4" stroke-width="2"/>
+</svg>

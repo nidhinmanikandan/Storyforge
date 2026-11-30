@@ -1,5 +1,5 @@
-import { palettes } from './templates'
-import { getContentRole } from './contentRoles'
+import { palettes } from './templates.js'
+import { getContentRole } from './contentRoles.js'
 
 export const DESIGN_STYLES = [
   { value: 'auto', label: 'Let AI decide' },
@@ -44,11 +44,31 @@ export const ALLOWED_FONT_FAMILIES = [
 ]
 
 const paletteHints = {
-  sage: { mood: 'Calm and natural', tags: ['nature', 'calm', 'green', 'environment'] },
-  mint: { mood: 'Fresh and clean', tags: ['fresh', 'clean', 'wellness', 'green'] },
-  navy: { mood: 'Confident and technical', tags: ['space', 'night', 'corporate', 'blue'] },
-  mono: { mood: 'Neutral and modern', tags: ['minimal', 'monochrome', 'editorial'] },
-  peach: { mood: 'Warm and friendly', tags: ['warm', 'lifestyle', 'playful', 'creative'] },
+  sage: {
+    mood: 'Calm and natural',
+    tags: ['nature', 'calm', 'green', 'environment'],
+    colorHints: ['sage', 'sage green', 'soft green'],
+  },
+  mint: {
+    mood: 'Fresh and clean',
+    tags: ['fresh', 'clean', 'wellness', 'green'],
+    colorHints: ['mint', 'mint green', 'fresh green'],
+  },
+  navy: {
+    mood: 'Confident and technical',
+    tags: ['space', 'night', 'corporate', 'blue'],
+    colorHints: ['navy', 'navy blue', 'dark blue', 'deep blue'],
+  },
+  mono: {
+    mood: 'Neutral and modern',
+    tags: ['minimal', 'monochrome', 'editorial'],
+    colorHints: ['monochrome', 'black and white', 'grayscale'],
+  },
+  peach: {
+    mood: 'Warm and friendly',
+    tags: ['warm', 'lifestyle', 'playful', 'creative'],
+    colorHints: ['peach', 'warm coral'],
+  },
 }
 
 export function getPaletteMetadata() {
@@ -57,6 +77,7 @@ export function getPaletteMetadata() {
     label: palette.label,
     mood: paletteHints[id]?.mood || palette.label,
     tags: paletteHints[id]?.tags || [],
+    colorHints: paletteHints[id]?.colorHints || [],
     colors: {
       background: palette.background,
       primary: palette.artwork,
@@ -111,9 +132,16 @@ export function normalizeAssetMetadata(asset) {
   return {
     id: typeof source.id === 'string' ? source.id : '',
     name: typeof source.name === 'string' ? source.name : '',
+    subject: typeof source.subject === 'string' ? source.subject : '',
     category: typeof source.category === 'string' ? source.category : 'uploads',
     type: typeof source.type === 'string' ? source.type : 'image',
     tags: Array.isArray(source.tags) ? source.tags.filter((tag) => typeof tag === 'string') : [],
+    aliases: Array.isArray(source.aliases)
+      ? source.aliases.filter((alias) => typeof alias === 'string')
+      : [],
+    notSubjects: Array.isArray(source.notSubjects)
+      ? source.notSubjects.filter((item) => typeof item === 'string')
+      : [],
     description: typeof source.description === 'string' ? source.description : '',
   }
 }

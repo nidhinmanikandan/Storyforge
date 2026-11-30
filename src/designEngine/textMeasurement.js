@@ -1,0 +1,185 @@
+// Bounded local text measurement. Browser Canvas metrics are used when a DOM is
+// available; a deterministic character-width estimate is used in Node/tests.
+// The measurement intentionally mirrors the CSS in CanvasLayer.jsx:
+// unitless lineHeight, pixel letterSpacing, textTransform and break-word.
+
+let sharedContext = null
+let contextUnavailable = false
+
+function canvasContext() {
+  if (contextUnavailable || typeof document === 'undefined') return null
+  try {
+    if (!sharedContext) {
+      const canvas = document.createElement('canvas')
+      sharedContext = canvas.getContext('2d')
+    }
+    return sharedContext || null
+  } catch {
+    contextUnavailable = true
+    return null
+  }
+}
+
+export function isBrowserMeasurementAvailable() {
+  return Boolean(canvasContext())
+}
+
+export async function waitForFonts() {
+  if (typeof document === 'undefined' || !document.fonts?.ready) return false
+  try {
+    await document.fonts.ready
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function normalizeStyle(style = {}) {
+  return {
+    fontFamily: style.fontFamily || 'Inter, sans-serif',
+    fontSize: Math.max(8, Number(style.fontSize) || 32),
+    fontWeight: Number(style.fontWeight) || 400,
+    letterSpacing: Number(style.letterSpacing) || 0,
+    lineHeight: Math.max(1, Number(style.lineHeight) || 1.2),
+    textTransform: style.textTransform || 'none',
+  }
+}
+
+export function visibleText(text, style = {}) {
+  const value = String(text ?? '')
+  const normalized = normalizeStyle(style)
+  if (normalized.textTransform === 'uppercase') return value.toUpperCase()
+  if (normalized.textTransform === 'lowercase') return value.toLowerCase()
+  if (normalized.textTransform === 'capitalize') {
+    return value.replace(/\b\w/g, (character) => character.toUpperCase())
+  }
+  return value
+}
+
+export function estimateTextWidth(text, style = {}) {
+  const normalized = normalizeStyle(style)
+  const value = String(text ?? '')
+  if (!value) return 0
+  // 0.54em is the existing renderer heuristic; bold and display faces are a
+  // little wider, so add a small bounded correction instead of silently clipping.
+  const weightFactor = normalized.fontWeight >= 700 ? 0.58 : 0.54
+  const raw = [...value].reduce((total, character) => {
+    if (character === ' ') return total + normalized.fontSize * 0.28
+    if (/\W/.test(character)) return total + normalized.fontSize * 0.42
+    return total + normalized.fontSize * weightFactor
+  }, 0)
+  const spacing = Math.max(0, normalized.letterSpacing) * Math.max(0, [...value].length - 1)
+  return raw + spacing
+}
+
+export function measureTextWidth(text, style = {}) {
+  const normalized = normalizeStyle(style)
+  const value = visibleText(text, normalized)
+  if (!value) return 0
+  const context = canvasContext()
+  if (!context) return estimateTextWidth(value, normalized)
+  try {
+    context.font = `${normalized.fontWeight} ${normalized.fontSize}px ${normalized.fontFamily}`
+    const measured = context.measureText(value).width
+    const spacing = Math.max(0, normalized.letterSpacing) * Math.max(0, [...value].length - 1)
+    return Number.isFinite(measured) ? measured + spacing : estimateTextWidth(value, normalized)
+  } catch {
+    return estimateTextWidth(value, normalized)
+  }
+}
+
+function breakLongWord(word, maxWidth, style) {
+  const characters = [...word]
+  const pieces = []
+  let current = ''
+  for (const character of characters) {
+    const candidate = current + character
+    if (current && measureTextWidth(candidate, style) > maxWidth) {
+      pieces.push(current)
+      current = character
+    } else {
+      current = candidate
+    }
+  }
+  if (current) pieces.push(current)
+  return pieces.length ? pieces : [word]
+}
+
+export function wrapText(text, maxWidth, style = {}) {
+  const normalized = normalizeStyle(style)
+  const width = Math.max(40, Number(maxWidth) || 400)
+  const paragraphs = String(text ?? '').split('\n')
+  const lines = []
+  paragraphs.forEach((paragraph) => {
+    const words = paragraph.trim().split(/\s+/).filter(Boolean)
+    if (!words.length) {
+      lines.push('')
+      return
+    }
+    let line = ''
+    words.forEach((word) => {
+      if (measureTextWidth(word, normalized) > width) {
+        if (line) {
+          lines.push(line)
+          line = ''
+        }
+        breakLongWord(word, width, normalized).forEach((piece) => lines.push(piece))
+        return
+      }
+      const candidate = line ? `${line} ${word}` : word
+      if (line && measureTextWidth(candidate, normalized) > width) {
+        lines.push(line)
+        line = word
+      } else {
+        line = candidate
+      }
+    })
+    if (line) lines.push(line)
+  })
+  return lines.length ? lines : ['']
+}
+
+export function measureTextBlock(text, maxWidth, style = {}) {
+  const normalized = normalizeStyle(style)
+  const lines = wrapText(text, maxWidth, normalized)
+  const lineWidths = lines.map((line) => measureTextWidth(line, normalized))
+  return {
+    lines,
+    lineCount: lines.length,
+    maxLineWidth: lineWidths.length ? Math.max(...lineWidths) : 0,
+    height: lines.length * normalized.fontSize * normalized.lineHeight,
+    fontSize: normalized.fontSize,
+  }
+}
+
+export function fitTextToBox(text, box, style = {}, options = {}) {
+  const normalized = normalizeStyle(style)
+  const width = Math.max(40, Number(box?.width) || 400)
+  const height = Math.max(40, Number(box?.height) || 200)
+  const maxSize = Math.max(normalized.fontSize, Math.min(Number(options.maxSize) || 180, 180))
+  const minSize = Math.max(8, Math.min(Number(options.minSize) || 24, maxSize))
+  const step = Math.max(1, Math.min(Number(options.step) || 2, 8))
+  let best = null
+
+  for (let size = maxSize; size >= minSize; size -= step) {
+    const candidateStyle = { ...normalized, fontSize: size }
+    const measured = measureTextBlock(text, width - 4, candidateStyle)
+    if (measured.height <= height - 4 && measured.maxLineWidth <= width - 4) {
+      best = { ...measured, fontSize: size, fits: true, overflow: false }
+      break
+    }
+    if (!best || measured.height < best.height) {
+      best = { ...measured, fontSize: size, fits: false, overflow: true }
+    }
+  }
+
+  return best || {
+    lines: wrapText(text, width, normalized),
+    lineCount: 1,
+    maxLineWidth: 0,
+    height: normalized.fontSize * normalized.lineHeight,
+    fontSize: minSize,
+    fits: false,
+    overflow: true,
+  }
+}

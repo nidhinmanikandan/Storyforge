@@ -1,5 +1,5 @@
-import { migrateDocumentContentRoles } from '../data/contentRoles'
-import { normalizeTemplateMetadata } from '../data/aiDesignMetadata'
+import { migrateDocumentContentRoles } from '../data/contentRoles.js'
+import { normalizeTemplateMetadata } from '../data/aiDesignMetadata.js'
 import {
   TEMPLATE_SCHEMA_VERSION,
   createTemplateId,
@@ -8,7 +8,7 @@ import {
   getTemplateAssetKeys,
   hydrateTemplateDocument,
   snapshotTemplateDocument,
-} from './templateUtils'
+} from './templateUtils.js'
 
 const STORAGE_KEY = 'storyforge.custom-templates.v1'
 const DB_NAME = 'storyforge-template-assets'

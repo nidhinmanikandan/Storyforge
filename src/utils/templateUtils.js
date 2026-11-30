@@ -1,5 +1,5 @@
-import { migrateDocumentContentRoles } from '../data/contentRoles'
-import { createId } from './layerUtils'
+import { migrateDocumentContentRoles } from '../data/contentRoles.js'
+import { createId } from './layerUtils.js'
 
 export const TEMPLATE_SCHEMA_VERSION = 1
 

@@ -1,6 +1,6 @@
-import { defaultDesign, palettes } from './templates'
-import { contentRoleForRole } from './contentRoles'
-import { baseLayer } from '../utils/layerUtils'
+import { defaultDesign, palettes } from './templates.js'
+import { contentRoleForRole } from './contentRoles.js'
+import { baseLayer } from '../utils/layerUtils.js'
 
 export const LAYER_ROLES = {
   BACKGROUND: 'background',

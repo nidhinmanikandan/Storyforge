@@ -1,6 +1,6 @@
-import { createDefaultDocument, LAYER_ROLES } from './defaultLayers'
-import { migrateDocumentContentRoles } from './contentRoles'
-import { SUPPORTED_CONTENT_ROLES } from './aiDesignMetadata'
+import { createDefaultDocument, LAYER_ROLES } from './defaultLayers.js'
+import { migrateDocumentContentRoles } from './contentRoles.js'
+import { SUPPORTED_CONTENT_ROLES } from './aiDesignMetadata.js'
 
 const presets = [
   {
