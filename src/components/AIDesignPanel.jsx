@@ -8,6 +8,11 @@ import {
 import { requestDesignPlan } from '../utils/aiDesignApi'
 import { buildAiDesignContext } from '../utils/aiDesignContext'
 
+const isDev = import.meta.env.DEV
+function devLog(label, details) {
+  if (isDev) console.debug(`[ai-design] ${label}`, details)
+}
+
 function DecisionRow({ label, value }) {
   return (
     <div className="flex gap-3 text-[11px] leading-relaxed">
@@ -64,24 +69,42 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
       setResult(null)
 
       try {
-        const context = await buildAiDesignContext({ design, uploadedAssets })
+        const context = await buildAiDesignContext({ design, uploadedAssets, settings })
         if (!isCurrent(requestId, controller)) return
 
         const payload = {
           prompt: cleanPrompt,
           style,
-          settings,
           ...context.metadata,
+          // The checkbox values come from this panel, not from context defaults.
+          settings,
           previous: variation && previous ? previous : context.metadata.previous,
         }
+
+        devLog('request payload', {
+          prompt: cleanPrompt.slice(0, 120),
+          style,
+          settings,
+          templates: payload.templates.map((template) => template.id),
+          assets: payload.assets.map((asset) => asset.id),
+          palettes: payload.palettes.map((palette) => palette.id),
+          previous: payload.previous,
+        })
 
         const plan = await requestDesignPlan(payload, controller.signal, (nextStage) => {
           if (isCurrent(requestId, controller)) setStage(nextStage)
         })
         if (!isCurrent(requestId, controller)) return
 
+        devLog('validated plan', {
+          templateId: plan.templateId || null,
+          paletteId: plan.paletteId || null,
+          assetAssignments: plan.assetAssignments || [],
+          contentApplied: Boolean(plan.content),
+          typographyApplied: Boolean(plan.typography),
+        })
+
         setStage('Applying design')
-        await new Promise((resolve) => setTimeout(resolve, 0))
         if (!isCurrent(requestId, controller)) return
 
         const applied = onApply?.({
@@ -92,14 +115,20 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
         })
 
         if (!isCurrent(requestId, controller)) return
-        setResult(applied || { summary: {}, warnings: [] })
+        const resultPayload = applied || { summary: {}, warnings: [] }
+        devLog('applied result', {
+          summary: resultPayload.summary,
+          warnings: resultPayload.warnings,
+        })
+        setResult(resultPayload)
         setPrevious({
-          templateId: plan.templateId || null,
-          paletteId: plan.paletteId || null,
-          assetIds: (plan.assetAssignments || []).map((assignment) => assignment.assetId),
+          templateId: resultPayload.summary?.templateId || null,
+          paletteId: resultPayload.summary?.paletteId || null,
+          assetIds: resultPayload.summary?.assetIds || [],
         })
       } catch (err) {
         if (!isCurrent(requestId, controller)) return
+        devLog('request failed', { message: err?.message || String(err) })
         setError(err?.message || 'Could not create a design plan. Please try again.')
       } finally {
         if (requestId === requestRef.current && mountedRef.current) {
@@ -124,12 +153,18 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
   const summary = result?.summary || {}
   const warnings = result?.warnings || []
   const decisions = [
-    summary.templateName && { label: 'Template', value: summary.templateName },
-    summary.paletteLabel && { label: 'Palette', value: summary.paletteLabel },
-    summary.assetNames?.length && { label: 'Assets', value: summary.assetNames.join(', ') },
-    summary.contentApplied && { label: 'Content', value: 'Generated copy inserted' },
-    summary.typographyApplied && { label: 'Typography', value: 'Customized' },
-  ].filter(Boolean)
+    { label: 'Template', value: summary.templateName || 'Unchanged' },
+    { label: 'Palette', value: summary.paletteLabel || 'Unchanged' },
+    {
+      label: 'Assets',
+      value: summary.assetNames?.length ? summary.assetNames.join(', ') : 'Unchanged',
+    },
+    {
+      label: 'Content',
+      value: summary.contentApplied ? 'Generated copy inserted' : 'Unchanged',
+    },
+    { label: 'Typography', value: summary.typographyApplied ? 'Customized' : 'Unchanged' },
+  ]
 
   const inputClass =
     'h-9 w-full appearance-none rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-50'

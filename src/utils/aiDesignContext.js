@@ -12,18 +12,23 @@ import { hydrateTemplates, loadTemplates } from './templateStorage'
 
 const MAX_TEMPLATES = 8
 const MAX_ASSETS = 24
-const MAX_SLOTS = 6
+const MAX_SLOTS = 12
 const MAX_TAGS = 5
 
 function compactTags(tags, max = MAX_TAGS) {
   return (Array.isArray(tags) ? tags : []).filter(Boolean).slice(0, max)
 }
 
-export async function buildAiDesignContext({ design, uploadedAssets = [] }) {
+function hasFullDocument(document) {
+  return Boolean(document && Array.isArray(document.layers) && document.layers.length > 0)
+}
+
+export async function buildAiDesignContext({ design, uploadedAssets = [], settings } = {}) {
   const saved = loadTemplates().templates || []
-  const candidates = [...saved, ...builtInTemplates].filter(
-    (template) => normalizeTemplateMetadata(template).aiEnabled === true,
-  )
+  const candidates = [...saved, ...builtInTemplates].filter((template) => {
+    const metadata = normalizeTemplateMetadata(template)
+    return metadata.aiEnabled === true && hasFullDocument(template.document)
+  })
 
   let hydratedPreviews = {}
   try {
@@ -33,28 +38,36 @@ export async function buildAiDesignContext({ design, uploadedAssets = [] }) {
     hydratedPreviews = {}
   }
 
-  const templates = candidates.slice(0, MAX_TEMPLATES).map((template) => {
-    const metadata = normalizeTemplateMetadata(template)
-    const preview = hydratedPreviews[template.id]?.document || template.document
-    return {
-      id: template.id,
-      name: template.name,
-      document: template.document,
-      metadata: {
-        ...metadata,
-        category: metadata.category.slice(0, 60),
-        mood: metadata.mood.slice(0, 60),
-        tags: compactTags(metadata.tags, 8),
-      },
-      slots: templateLayerSlots(preview).slice(0, MAX_SLOTS),
-    }
-  })
+  const templates = candidates
+    .slice(0, MAX_TEMPLATES)
+    .map((template) => {
+      const metadata = normalizeTemplateMetadata(template)
+      // Apply the hydrated document. Saved templates store uploaded images as
+      // template-asset: references; the preview is the only renderable version.
+      const document = hydratedPreviews[template.id]?.document || template.document
+      if (!hasFullDocument(document)) return null
+
+      return {
+        id: template.id,
+        name: template.name,
+        document,
+        metadata: {
+          ...metadata,
+          hasDocument: true,
+          category: metadata.category.slice(0, 60),
+          mood: metadata.mood.slice(0, 60),
+          tags: compactTags(metadata.tags, 8),
+        },
+        slots: templateLayerSlots(document).slice(0, MAX_SLOTS),
+      }
+    })
+    .filter(Boolean)
 
   const allAssets = [...uploadedAssets, ...assetLibrary].filter(
-    (asset) => asset && typeof asset.id === 'string',
+    (asset) => asset && typeof asset.id === 'string' && typeof asset.src === 'string',
   )
   const assetsForApply = allAssets
-    .filter((asset) => typeof asset.src === 'string' && !/^blob:/i.test(asset.src))
+    .filter((asset) => !/^blob:/i.test(asset.src))
     .slice(0, MAX_ASSETS)
   const assetIds = new Set(assetsForApply.map((asset) => asset.id))
   const metadataAssets = assetsForApply.map((asset) => {
@@ -70,9 +83,7 @@ export async function buildAiDesignContext({ design, uploadedAssets = [] }) {
   })
 
   const palettes = getPaletteMetadata().map((palette) => ({
-    id: palette.id,
-    label: palette.label,
-    mood: palette.mood,
+    ...palette,
     tags: compactTags(palette.tags),
   }))
 
@@ -92,7 +103,7 @@ export async function buildAiDesignContext({ design, uploadedAssets = [] }) {
         layerSlots: templateLayerSlots(design).slice(0, MAX_SLOTS),
       },
       previous: { templateId: null, paletteId: null, assetIds: [] },
-      settings: DEFAULT_AUTOMATION_SETTINGS,
+      settings: { ...DEFAULT_AUTOMATION_SETTINGS, ...(settings || {}) },
       allowedFontFamilies: ALLOWED_FONT_FAMILIES,
     },
     templates: templates.map((template) => ({

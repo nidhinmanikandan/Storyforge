@@ -57,6 +57,13 @@ export function getPaletteMetadata() {
     label: palette.label,
     mood: paletteHints[id]?.mood || palette.label,
     tags: paletteHints[id]?.tags || [],
+    colors: {
+      background: palette.background,
+      primary: palette.artwork,
+      secondary: palette.shape,
+      accent: palette.artwork,
+      text: palette.text,
+    },
   }))
 }
 
@@ -81,7 +88,14 @@ export function normalizeTemplateMetadata(template) {
 
 export function templateLayerSlots(document) {
   const layers = Array.isArray(document?.layers) ? document.layers : []
-  return layers.slice(0, 10).map((layer) => ({
+  // Put AI-replaceable illustration slots first so they are always part of the
+  // metadata sent to the planner, even when slot lists are length-limited.
+  const ordered = [...layers].sort((a, b) => {
+    const aReplaceable = a?.aiReplaceable === true ? 1 : 0
+    const bReplaceable = b?.aiReplaceable === true ? 1 : 0
+    return bReplaceable - aReplaceable
+  })
+  return ordered.slice(0, 12).map((layer) => ({
     id: layer.id,
     name: layer.name || '',
     type: layer.type || '',

@@ -62,6 +62,18 @@ const COLOR_ROLE_VALUES = new Set([
   "text",
 ]);
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+function sanitizePaletteColors(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const colors = {};
+  COLOR_ROLE_VALUES.forEach((role) => {
+    const value = source[role];
+    if (HEX_COLOR.test(value)) colors[role] = value;
+  });
+  return colors;
+}
+
 const designPlanSchema = {
   type: Type.OBJECT,
   properties: {
@@ -135,7 +147,7 @@ function sanitizeSettings(raw) {
   };
 }
 
-function sanitizeSlots(raw, max = 8) {
+function sanitizeSlots(raw, max = 12) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((slot) => slot && typeof slot.id === "string" && slot.id.length <= 120)
@@ -166,6 +178,7 @@ function sanitizeDesignRequest(raw) {
             : [],
           style: cleanText(item.style, 40),
           mood: cleanText(item.mood, 60),
+          hasDocument: item.hasDocument === true,
           contentRoles: Array.isArray(item.contentRoles)
             ? item.contentRoles.slice(0, 8).map((role) => cleanText(role, 40)).filter(Boolean)
             : [],
@@ -200,6 +213,7 @@ function sanitizeDesignRequest(raw) {
           tags: Array.isArray(item.tags)
             ? item.tags.slice(0, 8).map((tag) => cleanText(tag, 40)).filter(Boolean)
             : [],
+          colors: sanitizePaletteColors(item.colors),
         }))
     : [];
 
@@ -231,20 +245,17 @@ function sanitizeDesignRequest(raw) {
   };
 }
 
-function firstAlternative(allowed, previousId) {
-  if (!previousId) return null;
-  const alternative = [...allowed].find((id) => id !== previousId);
-  return alternative || null;
+function trimWords(text, max) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length > max ? words.slice(0, max).join(" ") : text;
 }
 
 function validateContent(raw, prompt) {
   if (!raw || typeof raw !== "object") return null;
   const category = cleanText(raw.category, 60);
-  const title = cleanText(raw.title, 120);
-  const description = cleanText(raw.description, 400);
+  const title = trimWords(cleanText(raw.title, 120), 10);
+  const description = trimWords(cleanText(raw.description, 400), 45);
   if (!category || !title || !description) return null;
-  if (countWords(title) > 10) return null;
-  if (countWords(description) < 10 || countWords(description) > 45) return null;
   return { topic: prompt, category, title, description };
 }
 
@@ -267,23 +278,23 @@ function validateTypography(raw, allowedFontFamilies) {
 function validateDesignPlan(data, context) {
   const plan = data && typeof data === "object" ? data : {};
   const settings = context.settings;
-  const allowedTemplateIds = new Set(context.templates.map((item) => item.id));
+  const templates = context.templates.filter((item) => item.hasDocument !== false);
+  const allowedTemplateIds = new Set(templates.map((item) => item.id));
   const allowedPaletteIds = new Set(context.palettes.map((item) => item.id));
   const allowedAssetIds = new Set(context.assets.map((item) => item.id));
-  const allowedLayerIds = new Set([
-    ...context.templates.flatMap((item) => item.layerSlots.map((slot) => slot.id)),
-    ...context.document.layerSlots.map((slot) => slot.id),
-  ]);
+  const allowedAssetLayerIds = new Set(
+    [
+      ...templates.flatMap((item) => item.layerSlots || []),
+      ...context.document.layerSlots,
+    ]
+      .filter((slot) => slot && slot.aiReplaceable === true && typeof slot.id === "string")
+      .map((slot) => slot.id),
+  );
 
-  let templateId = settings.selectTemplate && typeof plan.templateId === "string" ? plan.templateId : null;
-  if (!allowedTemplateIds.has(templateId)) templateId = null;
-
-  let paletteId = settings.selectPalette && typeof plan.paletteId === "string" ? plan.paletteId : null;
-  if (!allowedPaletteIds.has(paletteId)) {
-    paletteId = allowedPaletteIds.has(context.document.paletteId)
-      ? context.document.paletteId
-      : ([...allowedPaletteIds][0] || null);
-  }
+  const templateId =
+    settings.selectTemplate && allowedTemplateIds.has(plan.templateId) ? plan.templateId : null;
+  const paletteId =
+    settings.selectPalette && allowedPaletteIds.has(plan.paletteId) ? plan.paletteId : null;
 
   const assetAssignments = [];
   if (settings.selectAssets && Array.isArray(plan.assetAssignments)) {
@@ -292,25 +303,11 @@ function validateDesignPlan(data, context) {
       if (!assignment || typeof assignment !== "object") return;
       const layerId = typeof assignment.layerId === "string" ? assignment.layerId : "";
       const assetId = typeof assignment.assetId === "string" ? assignment.assetId : "";
-      if (!allowedLayerIds.has(layerId) || !allowedAssetIds.has(assetId)) return;
+      if (!allowedAssetLayerIds.has(layerId) || !allowedAssetIds.has(assetId)) return;
       if (usedLayers.has(layerId)) return;
       usedLayers.add(layerId);
       assetAssignments.push({ layerId, assetId });
     });
-  }
-
-  if (settings.selectTemplate && context.previous.templateId && templateId === context.previous.templateId) {
-    templateId = firstAlternative(allowedTemplateIds, context.previous.templateId) || templateId;
-  }
-  if (settings.selectPalette && context.previous.paletteId && paletteId === context.previous.paletteId) {
-    paletteId = firstAlternative(allowedPaletteIds, context.previous.paletteId) || paletteId;
-  }
-  if (assetAssignments.length && context.previous.assetIds.length) {
-    const previousSet = new Set(context.previous.assetIds);
-    if (assetAssignments.every((item) => previousSet.has(item.assetId))) {
-      const alternative = context.assets.find((asset) => !previousSet.has(asset.id));
-      if (alternative) assetAssignments[0] = { ...assetAssignments[0], assetId: alternative.id };
-    }
   }
 
   return {
@@ -359,12 +356,14 @@ export async function generateDesignPlan(rawRequest) {
     "",
     "Follow these rules exactly:",
     "- Return only one JSON object matching the response schema.",
-    "- templateId must be null or exactly one id from Available templates.",
-    "- paletteId must be null or exactly one id from Available palettes.",
-    "- Every assetAssignments entry must use a layerId from available layer slots and an assetId from Available assets.",
+    "- templateId must be null or exactly one id from Available templates. Use category, tags, style, mood and contentRoles to judge relevance.",
+    "- paletteId must be null or exactly one id from Available palettes. Use the supplied colors, mood and tags to judge suitability and text readability.",
+    "- Every assetAssignments entry must use a layerId whose aiReplaceable flag is true and an assetId from Available assets.",
+    "- Choose assets by name, category, type, tags and description. Do not assign decorative or protected layers.",
+    "- Keep the template composition and dynamic content roles in mind; prefer choices that leave title and description readable.",
     "- Never invent ids, coordinates, markup, executable code, URLs, file paths or image data.",
-    "- Prefer template, palette and asset choices that match the topic and style.",
     "- If an automation setting is disabled, return null or an empty array for that field.",
+    "- When Previous combination to avoid is supplied, prefer a different equally relevant template, palette or asset. Keep it only if it is clearly the best match; do not force random changes.",
     "- reasoningSummary must be one short sentence explaining the choices.",
     "",
     `Automation settings: ${JSON.stringify(context.settings)}`,
@@ -397,6 +396,34 @@ export async function generateDesignPlan(rawRequest) {
       });
       if (!text) throw fail("Gemini returned an empty design plan.");
       data = JSON.parse(text);
+      devLog("Gemini raw plan", {
+        content:
+          data?.content && typeof data.content === "object"
+            ? {
+                title: cleanText(data.content.title, 120),
+                descriptionLength: cleanText(data.content.description, 400).length,
+                descriptionWords: countWords(cleanText(data.content.description, 400)),
+              }
+            : null,
+        templateId: typeof data?.templateId === "string" ? data.templateId : null,
+        paletteId: typeof data?.paletteId === "string" ? data.paletteId : null,
+        assetAssignments: Array.isArray(data?.assetAssignments)
+          ? data.assetAssignments.slice(0, 8).map((item) => ({
+              layerId: typeof item?.layerId === "string" ? item.layerId : null,
+              assetId: typeof item?.assetId === "string" ? item.assetId : null,
+            }))
+          : [],
+        typography:
+          data?.typography && typeof data.typography === "object"
+            ? {
+                fontFamily: data.typography.fontFamily || null,
+                titleFontSize: data.typography.titleFontSize ?? null,
+                descriptionFontSize: data.typography.descriptionFontSize ?? null,
+                fontWeight: data.typography.fontWeight ?? null,
+              }
+            : null,
+        reasoningSummary: cleanText(data?.reasoningSummary, 200),
+      });
       break;
     } catch (error) {
       lastError = error;
@@ -415,10 +442,20 @@ export async function generateDesignPlan(rawRequest) {
   }
 
   const validated = validateDesignPlan(data, context);
+  const requestedAssetIds = Array.isArray(data?.assetAssignments)
+    ? data.assetAssignments
+        .map((item) => (typeof item?.assetId === "string" ? item.assetId : null))
+        .filter(Boolean)
+    : [];
+  const acceptedAssetIds = validated.assetAssignments.map((item) => item.assetId);
   devLog("design plan validated", {
+    requestedTemplateId: typeof data?.templateId === "string" ? data.templateId : null,
+    requestedPaletteId: typeof data?.paletteId === "string" ? data.paletteId : null,
+    requestedAssetIds,
     templateId: validated.templateId,
     paletteId: validated.paletteId,
-    assetAssignments: validated.assetAssignments.length,
+    assetAssignments: validated.assetAssignments,
+    droppedAssetAssignments: requestedAssetIds.length - acceptedAssetIds.length,
     contentApplied: Boolean(validated.content),
     typographyApplied: Boolean(validated.typography),
   });

@@ -11,7 +11,7 @@ function devLog(label, details) {
 }
 
 app.use(cors())
-app.use(express.json({ limit: '16kb' }))
+app.use(express.json({ limit: '64kb' }))
 
 app.post('/api/generate', async (req, res) => {
   const rawTopic = req.body?.topic
@@ -80,6 +80,20 @@ app.use((error, req, res, _next) => {
 })
 
 const port = Number(process.env.PORT) || 5000
-app.listen(port, () => {
+const server = app.listen(port)
+
+server.on('listening', () => {
   console.log(`StoryStudio backend running on http://localhost:${port}`)
+})
+
+server.on('error', (error) => {
+  if (error?.code === 'EADDRINUSE') {
+    console.error(
+      `StoryStudio backend cannot start: port ${port} is already in use. ` +
+        `Stop the process listening on port ${port} and try again.`,
+    )
+  } else {
+    console.error('StoryStudio backend server error:', error?.message || error)
+  }
+  process.exitCode = 1
 })
