@@ -1,4 +1,5 @@
 import { defaultDesign, palettes } from './templates'
+import { contentRoleForRole } from './contentRoles'
 import { baseLayer } from '../utils/layerUtils'
 
 export const LAYER_ROLES = {
@@ -22,6 +23,7 @@ const textLayer = ({ id, name, role, text, x, y, width, height, fontSize, ...res
     name,
     role,
     type: 'text',
+    contentRole: contentRoleForRole(role),
     x,
     y,
     width,

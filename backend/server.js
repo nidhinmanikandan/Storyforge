@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import cors from 'cors'
 import express from 'express'
-import { generateStoryContent } from './services/gemini.js'
+import { generateDesignPlan, generateStoryContent } from './services/gemini.js'
 
 const app = express()
 
@@ -29,6 +29,20 @@ app.post('/api/generate', async (req, res) => {
         ? error.status
         : 502
     return res.status(status).json({ error: error.message || 'Failed to generate content.' })
+  }
+})
+
+app.post('/api/design', async (req, res) => {
+  try {
+    const plan = await generateDesignPlan(req.body || {});
+    return res.json(plan);
+  } catch (error) {
+    console.error('Design planning failed:', error.message);
+    const status =
+      Number.isInteger(error.status) && error.status >= 400 && error.status < 600
+        ? error.status
+        : 502;
+    return res.status(status).json({ error: error.message || 'Failed to create a design plan.' });
   }
 })
 

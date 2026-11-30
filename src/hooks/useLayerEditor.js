@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
-import { applyLayoutToLayers, applyPaletteToLayers, LAYER_ROLES } from '../data/defaultLayers'
+import { applyLayoutToLayers, applyPaletteToLayers } from '../data/defaultLayers'
+import { getContentRole } from '../data/contentRoles'
 import {
   arrangeLayer,
   createImageLayer,
@@ -11,13 +12,6 @@ import {
   patchLayer,
   reorderLayer,
 } from '../utils/layerUtils'
-
-const AI_TEXT_ROLES = {
-  [LAYER_ROLES.CATEGORY]: 'category',
-  [LAYER_ROLES.HEADING]: 'title',
-  [LAYER_ROLES.DESCRIPTION]: 'description',
-  [LAYER_ROLES.TOPIC]: 'topic',
-}
 
 export default function useLayerEditor({ design, updateDesign, beginGesture, commitGesture }) {
   const [selectedId, setSelectedId] = useState(null)
@@ -176,8 +170,9 @@ export default function useLayerEditor({ design, updateDesign, beginGesture, com
         return {
           ...(topic ? { topic } : {}),
           layers: (current.layers || []).map((layer) => {
-            const key = AI_TEXT_ROLES[layer.role]
-            const value = key ? values[key] : null
+            if (layer.type !== 'text') return layer
+            const role = getContentRole(layer)
+            const value = role && role !== 'static' ? values[role] : null
             return value ? { ...layer, text: value } : layer
           }),
         }

@@ -7,8 +7,10 @@ import LayersPanel from './components/LayersPanel'
 import PropertiesPanel from './components/PropertiesPanel'
 import StoryPoster from './components/StoryPoster'
 import TopNavbar from './components/TopNavbar'
+import TemplatesPanel from './components/TemplatesPanel'
 import TopicPanel from './components/TopicPanel'
 import Workspace from './components/Workspace'
+import { migrateDocumentContentRoles } from './data/contentRoles'
 import useCanvasInteraction from './hooks/useCanvasInteraction'
 import useDesignHistory from './hooks/useDesignHistory'
 import useLayerEditor from './hooks/useLayerEditor'
@@ -16,6 +18,7 @@ import { assetLibrary } from './data/assetLibrary'
 import { defaultDocument } from './data/defaultLayers'
 import { paletteKeys } from './data/templates'
 import { isTypingTarget } from './utils/layerUtils'
+import { instantiateTemplateDocument } from './utils/templateUtils'
 
 const API_URL = 'http://localhost:5000/api/generate'
 
@@ -37,7 +40,7 @@ export default function App() {
     redo,
     canUndo,
     canRedo,
-  } = useDesignHistory(defaultDocument)
+  } = useDesignHistory(migrateDocumentContentRoles(defaultDocument))
 
   const editor = useLayerEditor({ design, updateDesign, beginGesture, commitGesture })
 
@@ -181,6 +184,25 @@ export default function App() {
     else editor.addShapeLayer(type)
   }
 
+  const handleApplyTemplate = (document, assets = []) => {
+    if (!document) return
+    editor.finishTextEdit(true)
+    const nextDesign = instantiateTemplateDocument(document)
+    updateDesign(() => nextDesign)
+    editor.setSelectedId(null)
+
+    if (assets.length) {
+      setUploadedAssets((current) => {
+        const ids = new Set(current.map((asset) => asset.id))
+        const sources = new Set(current.map((asset) => asset.src))
+        const additions = assets.filter(
+          (asset) => !ids.has(asset.id) && !sources.has(asset.src),
+        )
+        return additions.length ? [...additions, ...current] : current
+      })
+    }
+  }
+
   const editorProps = {
     interactive: true,
     selectedId: editor.selectedId,
@@ -218,6 +240,8 @@ export default function App() {
     )
   } else if (activeTool === 'elements') {
     sidePanel = <ElementsPanel onInsert={handleInsertElement} />
+  } else if (activeTool === 'templates') {
+    sidePanel = <TemplatesPanel design={design} onApplyTemplate={handleApplyTemplate} />
   } else {
     sidePanel = (
       <TopicPanel

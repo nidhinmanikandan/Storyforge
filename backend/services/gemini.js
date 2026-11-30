@@ -40,6 +40,355 @@ function fail(message, status = 502) {
   return error;
 }
 
+const DESIGN_STYLES = new Set([
+  "auto",
+  "minimal",
+  "editorial",
+  "bold-typography",
+  "playful",
+  "corporate",
+]);
+
+const COLOR_ROLE_VALUES = new Set([
+  "background",
+  "primary",
+  "secondary",
+  "accent",
+  "text",
+]);
+
+const designPlanSchema = {
+  type: Type.OBJECT,
+  properties: {
+    content: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        topic: { type: Type.STRING },
+        category: { type: Type.STRING },
+        title: { type: Type.STRING },
+        description: { type: Type.STRING },
+      },
+      required: ["topic", "category", "title", "description"],
+    },
+    templateId: { type: Type.STRING, nullable: true },
+    paletteId: { type: Type.STRING, nullable: true },
+    assetAssignments: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          layerId: { type: Type.STRING },
+          assetId: { type: Type.STRING },
+        },
+        required: ["layerId", "assetId"],
+      },
+    },
+    typography: {
+      type: Type.OBJECT,
+      nullable: true,
+      properties: {
+        fontFamily: { type: Type.STRING, nullable: true },
+        titleFontSize: { type: Type.INTEGER, nullable: true },
+        descriptionFontSize: { type: Type.INTEGER, nullable: true },
+        fontWeight: { type: Type.INTEGER, nullable: true },
+      },
+    },
+    reasoningSummary: { type: Type.STRING },
+  },
+  required: [
+    "content",
+    "templateId",
+    "paletteId",
+    "assetAssignments",
+    "typography",
+    "reasoningSummary",
+  ],
+};
+
+function cleanText(value, max = 120) {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f<>]/g, " ")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function sanitizeSettings(raw) {
+  const settings = raw && typeof raw === "object" ? raw : {};
+  return {
+    generateContent: settings.generateContent !== false,
+    selectTemplate: settings.selectTemplate !== false,
+    selectAssets: settings.selectAssets !== false,
+    selectPalette: settings.selectPalette !== false,
+    customizeTypography: settings.customizeTypography === true,
+  };
+}
+
+function sanitizeSlots(raw, max = 8) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((slot) => slot && typeof slot.id === "string" && slot.id.length <= 120)
+    .slice(0, max)
+    .map((slot) => ({
+      id: slot.id,
+      name: cleanText(slot.name, 60),
+      type: cleanText(slot.type, 20),
+      role: cleanText(slot.role, 40),
+      contentRole: cleanText(slot.contentRole, 40),
+      colorRole: COLOR_ROLE_VALUES.has(slot.colorRole) ? slot.colorRole : null,
+      aiReplaceable: slot.aiReplaceable === true,
+    }));
+}
+
+function sanitizeDesignRequest(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const templates = Array.isArray(input.templates)
+    ? input.templates
+        .filter((item) => item && typeof item.id === "string" && item.aiEnabled === true)
+        .slice(0, 12)
+        .map((item) => ({
+          id: cleanText(item.id, 120),
+          name: cleanText(item.name, 80),
+          category: cleanText(item.category, 60),
+          tags: Array.isArray(item.tags)
+            ? item.tags.slice(0, 8).map((tag) => cleanText(tag, 40)).filter(Boolean)
+            : [],
+          style: cleanText(item.style, 40),
+          mood: cleanText(item.mood, 60),
+          contentRoles: Array.isArray(item.contentRoles)
+            ? item.contentRoles.slice(0, 8).map((role) => cleanText(role, 40)).filter(Boolean)
+            : [],
+          layerSlots: sanitizeSlots(item.layerSlots),
+        }))
+    : [];
+
+  const assets = Array.isArray(input.assets)
+    ? input.assets
+        .filter((item) => item && typeof item.id === "string")
+        .slice(0, 40)
+        .map((item) => ({
+          id: cleanText(item.id, 120),
+          name: cleanText(item.name, 80),
+          category: cleanText(item.category, 60),
+          type: cleanText(item.type, 30),
+          tags: Array.isArray(item.tags)
+            ? item.tags.slice(0, 8).map((tag) => cleanText(tag, 40)).filter(Boolean)
+            : [],
+          description: cleanText(item.description, 160),
+        }))
+    : [];
+
+  const palettes = Array.isArray(input.palettes)
+    ? input.palettes
+        .filter((item) => item && typeof item.id === "string")
+        .slice(0, 12)
+        .map((item) => ({
+          id: cleanText(item.id, 80),
+          label: cleanText(item.label, 80),
+          mood: cleanText(item.mood, 80),
+          tags: Array.isArray(item.tags)
+            ? item.tags.slice(0, 8).map((tag) => cleanText(tag, 40)).filter(Boolean)
+            : [],
+        }))
+    : [];
+
+  const currentDocument = input.document && typeof input.document === "object" ? input.document : {};
+  const previous = input.previous && typeof input.previous === "object" ? input.previous : {};
+
+  return {
+    prompt: cleanText(input.prompt, 500),
+    style: DESIGN_STYLES.has(input.style) ? input.style : "auto",
+    settings: sanitizeSettings(input.settings),
+    templates,
+    assets,
+    palettes,
+    document: {
+      paletteId: cleanText(currentDocument.paletteId, 80),
+      layout: cleanText(currentDocument.layout, 40),
+      layerSlots: sanitizeSlots(currentDocument.layerSlots),
+    },
+    previous: {
+      templateId: cleanText(previous.templateId, 120) || null,
+      paletteId: cleanText(previous.paletteId, 80) || null,
+      assetIds: Array.isArray(previous.assetIds)
+        ? previous.assetIds.slice(0, 8).map((id) => cleanText(id, 120)).filter(Boolean)
+        : [],
+    },
+    allowedFontFamilies: Array.isArray(input.allowedFontFamilies)
+      ? input.allowedFontFamilies.slice(0, 8).map((font) => cleanText(font, 80)).filter(Boolean)
+      : [],
+  };
+}
+
+function firstAlternative(allowed, previousId) {
+  if (!previousId) return null;
+  const alternative = [...allowed].find((id) => id !== previousId);
+  return alternative || null;
+}
+
+function validateContent(raw, prompt) {
+  if (!raw || typeof raw !== "object") return null;
+  const category = cleanText(raw.category, 60);
+  const title = cleanText(raw.title, 120);
+  const description = cleanText(raw.description, 400);
+  if (!category || !title || !description) return null;
+  if (countWords(title) > 10) return null;
+  if (countWords(description) < 10 || countWords(description) > 45) return null;
+  return { topic: prompt, category, title, description };
+}
+
+function validateTypography(raw, allowedFontFamilies) {
+  if (!raw || typeof raw !== "object") return null;
+  const fontFamily = allowedFontFamilies.includes(raw.fontFamily) ? raw.fontFamily : null;
+  const titleFontSize = Number.isInteger(raw.titleFontSize)
+    ? Math.min(180, Math.max(48, raw.titleFontSize))
+    : null;
+  const descriptionFontSize = Number.isInteger(raw.descriptionFontSize)
+    ? Math.min(80, Math.max(24, raw.descriptionFontSize))
+    : null;
+  const fontWeight = Number.isInteger(raw.fontWeight)
+    ? Math.min(800, Math.max(400, raw.fontWeight))
+    : null;
+  if (!fontFamily && !titleFontSize && !descriptionFontSize && !fontWeight) return null;
+  return { fontFamily, titleFontSize, descriptionFontSize, fontWeight };
+}
+
+function validateDesignPlan(data, context) {
+  const plan = data && typeof data === "object" ? data : {};
+  const settings = context.settings;
+  const allowedTemplateIds = new Set(context.templates.map((item) => item.id));
+  const allowedPaletteIds = new Set(context.palettes.map((item) => item.id));
+  const allowedAssetIds = new Set(context.assets.map((item) => item.id));
+  const allowedLayerIds = new Set([
+    ...context.templates.flatMap((item) => item.layerSlots.map((slot) => slot.id)),
+    ...context.document.layerSlots.map((slot) => slot.id),
+  ]);
+
+  let templateId = settings.selectTemplate && typeof plan.templateId === "string" ? plan.templateId : null;
+  if (!allowedTemplateIds.has(templateId)) templateId = null;
+
+  let paletteId = settings.selectPalette && typeof plan.paletteId === "string" ? plan.paletteId : null;
+  if (!allowedPaletteIds.has(paletteId)) {
+    paletteId = allowedPaletteIds.has(context.document.paletteId)
+      ? context.document.paletteId
+      : ([...allowedPaletteIds][0] || null);
+  }
+
+  const assetAssignments = [];
+  if (settings.selectAssets && Array.isArray(plan.assetAssignments)) {
+    const usedLayers = new Set();
+    plan.assetAssignments.slice(0, 8).forEach((assignment) => {
+      if (!assignment || typeof assignment !== "object") return;
+      const layerId = typeof assignment.layerId === "string" ? assignment.layerId : "";
+      const assetId = typeof assignment.assetId === "string" ? assignment.assetId : "";
+      if (!allowedLayerIds.has(layerId) || !allowedAssetIds.has(assetId)) return;
+      if (usedLayers.has(layerId)) return;
+      usedLayers.add(layerId);
+      assetAssignments.push({ layerId, assetId });
+    });
+  }
+
+  if (settings.selectTemplate && context.previous.templateId && templateId === context.previous.templateId) {
+    templateId = firstAlternative(allowedTemplateIds, context.previous.templateId) || templateId;
+  }
+  if (settings.selectPalette && context.previous.paletteId && paletteId === context.previous.paletteId) {
+    paletteId = firstAlternative(allowedPaletteIds, context.previous.paletteId) || paletteId;
+  }
+  if (assetAssignments.length && context.previous.assetIds.length) {
+    const previousSet = new Set(context.previous.assetIds);
+    if (assetAssignments.every((item) => previousSet.has(item.assetId))) {
+      const alternative = context.assets.find((asset) => !previousSet.has(asset.id));
+      if (alternative) assetAssignments[0] = { ...assetAssignments[0], assetId: alternative.id };
+    }
+  }
+
+  return {
+    content: settings.generateContent ? validateContent(plan.content, context.prompt) : null,
+    templateId,
+    paletteId,
+    assetAssignments,
+    typography: settings.customizeTypography
+      ? validateTypography(plan.typography, context.allowedFontFamilies)
+      : null,
+    reasoningSummary: cleanText(plan.reasoningSummary, 300),
+  };
+}
+
+function isTemporaryError(error) {
+  const status = Number(error?.status);
+  if (status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  return /rate limit|unavailable|overloaded|timeout|temporar/i.test(error?.message || "");
+}
+
+export async function generateDesignPlan(rawRequest) {
+  if (!genAI) {
+    throw fail("GEMINI_API_KEY is not configured.", 500);
+  }
+
+  const context = sanitizeDesignRequest(rawRequest);
+  if (!context.prompt) {
+    throw fail("A topic or prompt is required.", 400);
+  }
+
+  const prompt = [
+    "Create a design automation plan for an editable Instagram Story poster.",
+    `Topic or user prompt: "${context.prompt}"`,
+    `Design style preference: ${context.style}`,
+    "",
+    "Follow these rules exactly:",
+    "- Return only one JSON object matching the response schema.",
+    "- templateId must be null or exactly one id from Available templates.",
+    "- paletteId must be null or exactly one id from Available palettes.",
+    "- Every assetAssignments entry must use a layerId from available layer slots and an assetId from Available assets.",
+    "- Never invent ids, coordinates, markup, executable code, URLs, file paths or image data.",
+    "- Prefer template, palette and asset choices that match the topic and style.",
+    "- If an automation setting is disabled, return null or an empty array for that field.",
+    "- reasoningSummary must be one short sentence explaining the choices.",
+    "",
+    `Automation settings: ${JSON.stringify(context.settings)}`,
+    `Available templates (AI-enabled only): ${JSON.stringify(context.templates)}`,
+    `Available assets (metadata only): ${JSON.stringify(context.assets)}`,
+    `Available palettes: ${JSON.stringify(context.palettes)}`,
+    `Current document: ${JSON.stringify(context.document)}`,
+    `Previous combination to avoid on a variation: ${JSON.stringify(context.previous)}`,
+    `Allowed font families: ${JSON.stringify(context.allowedFontFamilies)}`,
+  ].join("\n");
+
+  let data = null;
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await genAI.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: designPlanSchema,
+        },
+      });
+      const text = response.text?.trim();
+      if (!text) throw fail("Gemini returned an empty design plan.");
+      data = JSON.parse(text);
+      break;
+    } catch (error) {
+      lastError = error;
+      if (!isTemporaryError(error) || attempt === 2) break;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+
+  if (!data) {
+    throw lastError || fail("Could not create a design plan.");
+  }
+
+  return validateDesignPlan(data, context);
+}
+
 export async function generateStoryContent(topic) {
   if (!genAI) {
     throw fail("GEMINI_API_KEY is not configured.", 500);

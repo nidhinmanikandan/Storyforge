@@ -17,6 +17,7 @@ import {
   Unlock,
 } from 'lucide-react'
 import PanelSection from './ui/PanelSection'
+import { CONTENT_ROLES, getContentRole } from '../data/contentRoles'
 import { illustrations, layouts, paletteKeys, palettes } from '../data/templates'
 
 const fonts = [
@@ -93,16 +94,17 @@ function TextField({ label, value, onChange, multiline = false, disabled = false
   )
 }
 
-function SelectField({ label, value, onChange, options, ariaLabel }) {
+function SelectField({ label, value, onChange, options, ariaLabel, disabled = false }) {
   return (
     <label className="block">
       {label && <span className="mb-1.5 block text-[10px] text-faint">{label}</span>}
       <span className="relative block">
         <select
           value={value}
+          disabled={disabled}
           aria-label={ariaLabel || label}
           onChange={(event) => onChange(event.target.value)}
-          className="h-9 w-full appearance-none rounded-lg border border-line bg-card px-3 pr-8 text-[12px] text-ink outline-none focus:border-accent"
+          className="h-9 w-full appearance-none rounded-lg border border-line bg-card px-3 pr-8 text-[12px] text-ink outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {options.map((option) => (
             <option key={option.value} value={option.value}>
@@ -275,6 +277,21 @@ function ImageProperties({ layer, onUpdate }) {
 function TextProperties({ layer, onUpdate }) {
   return (
     <>
+      <PanelSection title="Template Settings">
+        <div className="space-y-2">
+          <SelectField
+            label="Content role"
+            value={getContentRole(layer)}
+            disabled={layer.locked}
+            ariaLabel="Content role"
+            onChange={(contentRole) => onUpdate({ contentRole })}
+            options={CONTENT_ROLES}
+          />
+          <p className="text-[10px] leading-relaxed text-faint">
+            Static text stays unchanged when new AI content is generated.
+          </p>
+        </div>
+      </PanelSection>
       <PanelSection title="Text">
         <TextField
           label="Content"
