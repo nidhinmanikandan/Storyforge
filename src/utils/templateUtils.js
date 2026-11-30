@@ -158,6 +158,10 @@ export function hydrateTemplateDocument(document, assetMap = {}) {
 }
 
 export function instantiateTemplateDocument(document) {
+  return instantiateTemplateDocumentWithIdMap(document).document
+}
+
+export function instantiateTemplateDocumentWithIdMap(document) {
   const next = migrateDocumentContentRoles(deepClone(document))
   const layers = Array.isArray(next?.layers) ? next.layers : []
   const idMap = new Map()
