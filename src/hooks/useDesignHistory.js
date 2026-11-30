@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+
+const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 export default function useDesignHistory(initialDesign) {
   const [history, setHistory] = useState({
@@ -6,19 +8,17 @@ export default function useDesignHistory(initialDesign) {
     present: initialDesign,
     future: [],
   })
+  const gestureBase = useRef(null)
 
-  function updateDesign(changes) {
+  function updateDesign(changes, { transient = false } = {}) {
     setHistory((current) => {
-      const patch =
-        typeof changes === 'function' ? changes(current.present) : changes
+      const patch = typeof changes === 'function' ? changes(current.present) : changes
+      const next = { ...current.present, ...patch }
 
-      const next = {
-        ...current.present,
-        ...patch,
-      }
+      if (equal(next, current.present)) return current
 
-      if (JSON.stringify(next) === JSON.stringify(current.present)) {
-        return current
+      if (transient && gestureBase.current) {
+        return { ...current, present: next, future: [] }
       }
 
       return {
@@ -29,10 +29,36 @@ export default function useDesignHistory(initialDesign) {
     })
   }
 
+  function beginGesture(baseDesign) {
+    if (!gestureBase.current) gestureBase.current = baseDesign
+  }
+
+  function commitGesture() {
+    const base = gestureBase.current
+    gestureBase.current = null
+    if (!base) return
+
+    setHistory((current) => {
+      if (equal(current.present, base)) return current
+      return {
+        past: [...current.past, base].slice(-100),
+        present: current.present,
+        future: [],
+      }
+    })
+  }
+
+  function cancelGesture() {
+    const base = gestureBase.current
+    gestureBase.current = null
+    if (!base) return
+    setHistory((current) => ({ ...current, present: base }))
+  }
+
   function undo() {
+    gestureBase.current = null
     setHistory((current) => {
       if (!current.past.length) return current
-
       return {
         past: current.past.slice(0, -1),
         present: current.past.at(-1),
@@ -42,9 +68,9 @@ export default function useDesignHistory(initialDesign) {
   }
 
   function redo() {
+    gestureBase.current = null
     setHistory((current) => {
       if (!current.future.length) return current
-
       return {
         past: [...current.past, current.present],
         present: current.future[0],
@@ -56,6 +82,9 @@ export default function useDesignHistory(initialDesign) {
   return {
     design: history.present,
     updateDesign,
+    beginGesture,
+    commitGesture,
+    cancelGesture,
     undo,
     redo,
     canUndo: history.past.length > 0,

@@ -48,3 +48,13 @@ input[type='range'] {
 button {
   cursor: pointer;
 }
+
+.canvas-space-pan,
+.canvas-space-pan * {
+  cursor: grab !important;
+}
+
+.canvas-panning,
+.canvas-panning * {
+  cursor: grabbing !important;
+}

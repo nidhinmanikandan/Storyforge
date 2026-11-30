@@ -1,14 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import AssetPanel from './components/AssetPanel'
+import ElementsPanel from './components/ElementsPanel'
 import IconRail from './components/IconRail'
+import LayersPanel from './components/LayersPanel'
 import PropertiesPanel from './components/PropertiesPanel'
 import StoryPoster from './components/StoryPoster'
 import TopNavbar from './components/TopNavbar'
 import TopicPanel from './components/TopicPanel'
 import Workspace from './components/Workspace'
+import useCanvasInteraction from './hooks/useCanvasInteraction'
 import useDesignHistory from './hooks/useDesignHistory'
-import { defaultDesign, getIllustration, paletteKeys } from './data/templates'
+import useLayerEditor from './hooks/useLayerEditor'
+import { assetLibrary } from './data/assetLibrary'
+import { defaultDocument } from './data/defaultLayers'
+import { paletteKeys } from './data/templates'
+import { isTypingTarget } from './utils/layerUtils'
 
 const API_URL = 'http://localhost:5000/api/generate'
 
@@ -19,7 +26,86 @@ export default function App() {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [activeTool, setActiveTool] = useState('text')
   const [uploadedAssets, setUploadedAssets] = useState([])
-  const { design, updateDesign, undo, redo, canUndo, canRedo } = useDesignHistory(defaultDesign)
+  const posterRef = useRef(null)
+
+  const {
+    design,
+    updateDesign,
+    beginGesture,
+    commitGesture,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
+  } = useDesignHistory(defaultDocument)
+
+  const editor = useLayerEditor({ design, updateDesign, beginGesture, commitGesture })
+
+  const interaction = useCanvasInteraction({
+    design,
+    selectedId: editor.selectedId,
+    selectedLayer: editor.selectedLayer,
+    beginGesture,
+    commitGesture,
+    setSelectedId: editor.setSelectedId,
+    beginTextEdit: editor.beginTextEdit,
+    updateLayer: editor.updateLayer,
+    updateText: editor.updateText,
+    finishTextEdit: editor.finishTextEdit,
+    canvasRef: posterRef,
+  })
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (isTypingTarget(event.target)) return
+      const modifier = event.ctrlKey || event.metaKey
+      const key = event.key.toLowerCase()
+
+      if (modifier && key === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+        return
+      }
+      if (modifier && key === 'y') {
+        event.preventDefault()
+        redo()
+        return
+      }
+      if (modifier && key === 'd') {
+        event.preventDefault()
+        if (editor.selectedId) editor.duplicate(editor.selectedId)
+        return
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && editor.selectedId) {
+        event.preventDefault()
+        editor.deleteLayer(editor.selectedId)
+        return
+      }
+      if (event.key === 'Escape') {
+        editor.finishTextEdit(true)
+        editor.setSelectedId(null)
+        return
+      }
+
+      if (!editor.selectedId) return
+      const step = event.shiftKey ? 10 : 1
+      const moves = {
+        ArrowLeft: [-step, 0],
+        ArrowRight: [step, 0],
+        ArrowUp: [0, -step],
+        ArrowDown: [0, step],
+      }
+      const move = moves[event.key]
+      if (move) {
+        event.preventDefault()
+        editor.moveLayerBy(editor.selectedId, move[0], move[1])
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [editor, redo, undo])
 
   const handleGenerate = async () => {
     const cleanTopic = topic.trim()
@@ -55,16 +141,11 @@ export default function App() {
         throw new Error('The server returned an incomplete story. Please try again.')
       }
 
-      const nextTopic = returnedTopic.trim()
-      updateDesign({
-        topic: nextTopic,
+      editor.updateAiText({
+        topic: returnedTopic.trim(),
         category: category.trim(),
         title: title.trim(),
         description: description.trim(),
-        illustration: getIllustration(nextTopic),
-        showIllustration: true,
-        assetId: null,
-        assetSrc: null,
       })
     } catch (err) {
       setError(err.message || 'Could not generate the story. Please try again.')
@@ -74,24 +155,80 @@ export default function App() {
   }
 
   const handleVariation = () => {
-    updateDesign((current) => {
-      const currentIndex = paletteKeys.indexOf(current.palette)
-      const nextPalette = paletteKeys[(currentIndex + 1) % paletteKeys.length]
-      const nextLayout = current.layout === 'editorial' ? 'centered' : 'editorial'
-      const sizeOptions = [110, 130, 150]
-      const sizeIndex = sizeOptions.indexOf(current.fontSize)
-      const nextSize = sizeOptions[(sizeIndex + 1) % sizeOptions.length]
-      return {
-        palette: nextPalette,
-        layout: nextLayout,
-        fontSize: nextSize,
-        alignment: nextLayout === 'centered' ? 'center' : current.alignment,
-      }
+    const currentIndex = paletteKeys.indexOf(design.palette)
+    const nextPalette = paletteKeys[(currentIndex + 1) % paletteKeys.length]
+    const nextLayout = design.layout === 'editorial' ? 'centered' : 'editorial'
+    const nextAlignment = nextLayout === 'centered' ? 'center' : 'left'
+    editor.applyTemplate({
+      palette: nextPalette,
+      layout: nextLayout,
+      alignment: nextAlignment,
     })
   }
 
   const handleUploadAsset = (asset) => {
     setUploadedAssets((current) => [asset, ...current])
+  }
+
+  const handleAssetDrop = (assetId, point) => {
+    const asset = [...uploadedAssets, ...assetLibrary].find((item) => item.id === assetId)
+    if (!asset) return
+    editor.addAssetLayer(asset, { x: point.x - 180, y: point.y - 180 })
+  }
+
+  const handleInsertElement = (type) => {
+    if (type === 'text') editor.addTextLayer()
+    else editor.addShapeLayer(type)
+  }
+
+  const editorProps = {
+    interactive: true,
+    selectedId: editor.selectedId,
+    editingId: editor.editingId,
+    onSelectLayer: editor.setSelectedId,
+    onLayerPointerDown: interaction.onLayerPointerDown,
+    onLayerDoubleClick: interaction.onLayerDoubleClick,
+    onHandlePointerDown: interaction.onHandlePointerDown,
+    onTextChange: interaction.onTextChange,
+    onTextFinish: interaction.onTextFinish,
+  }
+
+  let sidePanel
+  if (activeTool === 'layers') {
+    sidePanel = (
+      <LayersPanel
+        layers={editor.layers}
+        selectedId={editor.selectedId}
+        onSelectLayer={editor.setSelectedId}
+        onRenameLayer={(id, name) => editor.updateLayer(id, { name })}
+        onToggleVisible={(id, visible) => editor.updateLayer(id, { visible })}
+        onToggleLock={(id, locked) => editor.updateLayer(id, { locked })}
+        onDuplicateLayer={editor.duplicate}
+        onDeleteLayer={editor.deleteLayer}
+        onReorderLayer={editor.reorder}
+      />
+    )
+  } else if (activeTool === 'images') {
+    sidePanel = (
+      <AssetPanel
+        uploadedAssets={uploadedAssets}
+        onUpload={handleUploadAsset}
+        onAddAsset={editor.addAssetLayer}
+      />
+    )
+  } else if (activeTool === 'elements') {
+    sidePanel = <ElementsPanel onInsert={handleInsertElement} />
+  } else {
+    sidePanel = (
+      <TopicPanel
+        topic={topic}
+        onTopicChange={setTopic}
+        onGenerate={handleGenerate}
+        isGenerating={isGenerating}
+        error={error}
+        design={design}
+      />
+    )
   }
 
   return (
@@ -101,23 +238,7 @@ export default function App() {
 
         <div className="flex min-h-0 flex-1">
           <IconRail activeTool={activeTool} onToolChange={setActiveTool} />
-          {activeTool === 'images' ? (
-            <AssetPanel
-              design={design}
-              updateDesign={updateDesign}
-              uploadedAssets={uploadedAssets}
-              onUpload={handleUploadAsset}
-            />
-          ) : (
-            <TopicPanel
-              topic={topic}
-              onTopicChange={setTopic}
-              onGenerate={handleGenerate}
-              isGenerating={isGenerating}
-              error={error}
-              design={design}
-            />
-          )}
+          {sidePanel}
           <Workspace
             design={design}
             isGenerating={isGenerating}
@@ -125,10 +246,19 @@ export default function App() {
             onRedo={redo}
             canUndo={canUndo}
             canRedo={canRedo}
+            posterRef={posterRef}
+            onAssetDrop={handleAssetDrop}
+            editorProps={editorProps}
           />
           <PropertiesPanel
             design={design}
-            updateDesign={updateDesign}
+            selectedLayer={editor.selectedLayer}
+            onUpdateLayer={editor.updateLayer}
+            onArrange={editor.arrange}
+            onDuplicate={editor.duplicate}
+            onDelete={editor.deleteLayer}
+            onPaletteChange={editor.changePalette}
+            onLayoutChange={editor.changeLayout}
             onGenerateVariation={handleVariation}
           />
         </div>

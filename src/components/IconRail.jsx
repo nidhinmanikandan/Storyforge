@@ -1,5 +1,6 @@
 import {
   Image,
+  Layers,
   LayoutTemplate,
   Settings2,
   Shapes,
@@ -9,6 +10,7 @@ import {
 
 const tools = [
   { id: 'text', label: 'Text', icon: Type },
+  { id: 'layers', label: 'Layers', icon: Layers },
   { id: 'images', label: 'Images', icon: Image },
   { id: 'elements', label: 'Elements', icon: Shapes },
   { id: 'templates', label: 'Templates', icon: LayoutTemplate },

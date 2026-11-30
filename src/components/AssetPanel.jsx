@@ -15,10 +15,11 @@ function readAsDataUrl(file) {
   })
 }
 
-export default function AssetPanel({ design, updateDesign, uploadedAssets = [], onUpload }) {
+export default function AssetPanel({ uploadedAssets = [], onUpload, onAddAsset }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [error, setError] = useState('')
+  const [lastAddedId, setLastAddedId] = useState(null)
   const fileInputRef = useRef(null)
 
   const assets = useMemo(
@@ -37,12 +38,9 @@ export default function AssetPanel({ design, updateDesign, uploadedAssets = [], 
     })
   }, [assets, category, query])
 
-  const selectAsset = (asset) => {
-    updateDesign({
-      assetId: asset.id,
-      assetSrc: asset.src,
-      showIllustration: true,
-    })
+  const addAsset = (asset) => {
+    onAddAsset?.(asset)
+    setLastAddedId(asset.id)
   }
 
   const handleFiles = async (fileList) => {
@@ -82,10 +80,12 @@ export default function AssetPanel({ design, updateDesign, uploadedAssets = [], 
       )
 
       if (!loaded.length) return
-      loaded.forEach((asset) => onUpload?.(asset))
+      loaded.forEach((asset) => {
+        onUpload?.(asset)
+        addAsset(asset)
+      })
       setCategory('all')
       setQuery('')
-      selectAsset(loaded[0])
     } catch {
       setError('Could not read one of the selected files. Please try again.')
     }
@@ -145,14 +145,19 @@ export default function AssetPanel({ design, updateDesign, uploadedAssets = [], 
         {filteredAssets.length ? (
           <div className="grid grid-cols-3 gap-2.5">
             {filteredAssets.map((asset) => {
-              const selected = design.assetId === asset.id
+              const selected = lastAddedId === asset.id
               return (
                 <button
                   key={asset.id}
                   type="button"
-                  title={`Use ${asset.name}`}
+                  draggable
+                  title={`Add ${asset.name} to canvas`}
                   aria-pressed={selected}
-                  onClick={() => selectAsset(asset)}
+                  onClick={() => addAsset(asset)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'copy'
+                    event.dataTransfer.setData('text/plain', asset.id)
+                  }}
                   className={`rounded-lg border p-1.5 text-left transition-colors ${
                     selected
                       ? 'border-accent bg-card'
