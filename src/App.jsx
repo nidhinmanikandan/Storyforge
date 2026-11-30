@@ -219,6 +219,7 @@ export default function App() {
     templates,
     assets,
     style = 'auto',
+    prompt = '',
     variationSeed = 0,
     previousComposition = null,
   }) => {
@@ -228,6 +229,7 @@ export default function App() {
       plan,
       settings,
       style,
+      prompt,
       assets,
       templates,
       variationSeed,

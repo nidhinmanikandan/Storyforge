@@ -33,13 +33,23 @@ export const COMPOSITION_IDS = Object.freeze([
   'image-dominant',
   'minimal-editorial',
   'technical',
+  'swiss-grid',
+  'asymmetric-editorial',
+  'abstract-geometric',
+  'split-composition',
+  'minimal-premium',
 ])
 
 export const COMPOSITION_LABELS = Object.freeze({
   'bold-typography': 'Bold typography',
   'image-dominant': 'Image-dominant',
   'minimal-editorial': 'Minimal editorial',
-  technical: 'Scientific / technical',
+  technical: 'Scientific / technical diagram',
+  'swiss-grid': 'Swiss-inspired grid',
+  'asymmetric-editorial': 'Asymmetrical editorial',
+  'abstract-geometric': 'Abstract geometric',
+  'split-composition': 'Split composition',
+  'minimal-premium': 'Minimal premium',
 })
 
 export const COLOR_ROLE_KEYS = Object.freeze([

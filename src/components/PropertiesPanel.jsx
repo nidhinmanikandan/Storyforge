@@ -20,6 +20,12 @@ import PanelSection from './ui/PanelSection'
 import { COLOR_ROLES } from '../data/aiDesignMetadata'
 import { CONTENT_ROLES, getContentRole } from '../data/contentRoles'
 import { illustrations, layouts, paletteKeys, palettes } from '../data/templates'
+import {
+  PATTERN_BOUNDS,
+  PROCEDURAL_PATTERN_LIST,
+  defaultPatternParams,
+  sanitizePatternParams,
+} from '../designEngine/proceduralGraphics.js'
 
 const fonts = [
   { value: 'Inter, sans-serif', label: 'Inter' },
@@ -413,6 +419,68 @@ function ShapeProperties({ layer, onUpdate }) {
   )
 }
 
+const PARAMETER_LABELS = {
+  count: 'Count',
+  density: 'Density',
+  spacing: 'Spacing',
+  strokeWidth: 'Stroke width',
+  dotRadius: 'Dot radius',
+  amplitude: 'Amplitude',
+  dashLength: 'Dash length',
+  rotation: 'Pattern rotation',
+  nodeRadius: 'Node radius',
+}
+
+function ProceduralProperties({ layer, onUpdate }) {
+  const params = sanitizePatternParams(layer.pattern, layer.patternParams)
+  const parameterKeys = Object.keys(params)
+  return (
+    <PanelSection title="Procedural graphic">
+      <div className="space-y-2.5">
+        <SelectField
+          label="Pattern"
+          value={layer.pattern}
+          disabled={layer.locked}
+          onChange={(pattern) =>
+            onUpdate({
+              pattern,
+              patternParams: defaultPatternParams(pattern),
+            })
+          }
+          options={PROCEDURAL_PATTERN_LIST}
+        />
+        <ColorField
+          label="Primary color"
+          value={layer.patternColor}
+          onChange={(patternColor) => onUpdate({ patternColor })}
+        />
+        <ColorField
+          label="Accent color"
+          value={layer.patternAccent}
+          onChange={(patternAccent) => onUpdate({ patternAccent })}
+        />
+        <div className="grid grid-cols-2 gap-2.5">
+          {parameterKeys.map((key) => {
+            const [min, max] = PATTERN_BOUNDS[key] || [0, 100]
+            return (
+              <NumberField
+                key={key}
+                label={PARAMETER_LABELS[key] || key}
+                value={params[key]}
+                min={min}
+                disabled={layer.locked}
+                onChange={(value) =>
+                  onUpdate({ patternParams: { ...params, [key]: Math.min(max, Math.max(min, value)) } })
+                }
+              />
+            )
+          })}
+        </div>
+      </div>
+    </PanelSection>
+  )
+}
+
 function VectorProperties({ layer, onUpdate }) {
   return (
     <PanelSection title="Vector artwork">
@@ -436,7 +504,7 @@ function VectorProperties({ layer, onUpdate }) {
 
 function AIControls({ layer, onUpdate }) {
   const isImageLayer = layer.type === 'image' || layer.type === 'svg'
-  const isColorEligible = ['text', 'shape', 'svg', 'background'].includes(layer.type)
+  const isColorEligible = ['text', 'shape', 'svg', 'background', 'procedural'].includes(layer.type)
   const disabled = Boolean(layer.locked)
 
   return (
@@ -654,6 +722,9 @@ export default function PropertiesPanel({
             )}
             {selectedLayer.type === 'shape' && (
               <ShapeProperties layer={selectedLayer} onUpdate={updateSelected} />
+            )}
+            {selectedLayer.type === 'procedural' && (
+              <ProceduralProperties layer={selectedLayer} onUpdate={updateSelected} />
             )}
             {selectedLayer.type === 'svg' && (
               <VectorProperties layer={selectedLayer} onUpdate={updateSelected} />

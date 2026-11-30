@@ -5,6 +5,10 @@ import { baseLayer } from '../utils/layerUtils.js'
 import { LAYER_ROLES } from '../data/defaultLayers.js'
 import { CANVAS, DECORATION_OPACITY, clamp } from './designTokens.js'
 import { isProtectedLayer } from '../utils/aiDesignUtils.js'
+import {
+  createSemanticGraphics,
+  selectSemanticPatterns,
+} from './semanticDecorations.js'
 
 function overlapRatio(a, b) {
   const left = Math.max(a.x, b.x)
@@ -189,30 +193,62 @@ export function applyDecorations({
   roles,
   scientificTopic = false,
   atmosphericTopic = false,
+  topic = '',
+  category = '',
+  description = '',
+  direction = '',
+  style = 'auto',
+  variant = 0,
   warnings = [],
 }) {
   if (!settings.selectTemplate || !settings.selectAssets) {
     return { design, added: [] }
   }
   const layers = Array.isArray(design?.layers) ? design.layers : []
-  const kept = layers.filter((layer) => !(layer?.autoDecoration === true && !isProtectedLayer(layer)))
+  const kept = layers.filter(
+    (layer) =>
+      !(
+        (layer?.autoDecoration === true || layer?.autoGraphic === true) &&
+        !isProtectedLayer(layer) &&
+        layer?.userCreated !== true
+      ),
+  )
   const usedIds = new Set(kept.map((layer) => layer.id))
   const existingSignatures = new Set(
     kept.filter((layer) => layer?.autoDecoration).map((layer) => layer.decorationSignature),
   )
-  const generated = makeLayers(spec, spec.zones, roles, scientificTopic, atmosphericTopic, usedIds).filter(
+  const generated = makeLayers(spec, spec?.zones || {}, roles, scientificTopic, atmosphericTopic, usedIds).filter(
     (layer) => !existingSignatures.has(layer.decorationSignature),
   )
-  if (!generated.length) return { design: { ...design, layers: kept }, added: [] }
+  const patterns = selectSemanticPatterns({
+    topic,
+    category,
+    description,
+    direction,
+    compositionId: spec?.id || '',
+    style,
+    scientificTopic,
+  })
+  const graphics = createSemanticGraphics({
+    zones: spec?.zones || {},
+    patterns,
+    roles,
+    variant,
+    usedIds,
+  })
+  if (!generated.length && !graphics.length) {
+    return { design: { ...design, layers: kept }, added: [] }
+  }
 
   // Insert decorations directly below the illustration so they frame it
   // without covering text layers.
   const heroIndex = kept.findIndex((layer) => layer?.role === LAYER_ROLES.ILLUSTRATION)
   const insertAt = heroIndex >= 0 ? heroIndex : Math.max(0, kept.length - 1)
   const nextLayers = [...kept]
-  nextLayers.splice(insertAt, 0, ...generated)
-  warnings.push(`Added ${generated.length} editable decorative layer${generated.length === 1 ? '' : 's'}.`)
-  return { design: { ...design, layers: nextLayers }, added: generated }
+  nextLayers.splice(insertAt, 0, ...generated, ...graphics)
+  const count = generated.length + graphics.length
+  warnings.push(`Added ${count} editable decorative layer${count === 1 ? '' : 's'}.`)
+  return { design: { ...design, layers: nextLayers }, added: [...generated, ...graphics] }
 }
 
 export function describeDecorations(design) {

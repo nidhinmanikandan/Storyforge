@@ -11,6 +11,7 @@ import { DEFAULT_AUTOMATION_SETTINGS } from '../data/aiDesignMetadata.js'
 import { getContentRole } from '../data/contentRoles.js'
 import { palettes } from '../data/templates.js'
 import { applyAiDesignPlan } from '../utils/aiDesignUtils.js'
+import { resolveTopic } from '../../shared/creativePrompt.js'
 import { CANVAS, COMPOSITION_LABELS, getPaletteRoles } from './designTokens.js'
 import { selectComposition, isScientificTopic } from './compositionSelector.js'
 import { applyLayoutSpec } from './layoutEngine.js'
@@ -21,6 +22,7 @@ import {
   rankAssets,
 } from './assetStyling.js'
 import { applyDecorations, describeDecorations } from './decorationEngine.js'
+import { applyProceduralPalette, describeProceduralGraphics } from './proceduralGraphics.js'
 import { validateDesign } from './designValidator.js'
 import { scoreDesign } from './designScoring.js'
 
@@ -47,6 +49,7 @@ export function applyIntelligentDesign({
   plan,
   settings = {},
   style = 'auto',
+  prompt = '',
   assets = [],
   templates = [],
   canvas = CANVAS,
@@ -56,19 +59,27 @@ export function applyIntelligentDesign({
   const options = { ...DEFAULT_AUTOMATION_SETTINGS, ...(settings || {}) }
   const staged = applyAiDesignPlan({ design, plan, settings: options, templates, assets })
   const warnings = [...staged.warnings]
+  const semanticTopic = resolveTopic(prompt, briefOf(plan)?.topic, plan?.content?.topic, staged.design?.topic)
   const summary = {
     ...staged.summary,
+    interpretedTopic: semanticTopic || null,
     appliedComposition: null,
     compositionReason: null,
     adaptiveApplied: false,
     focalPoint: null,
     heroAsset: null,
     decorations: [],
+    typographyStrategy: 'Preserved',
+    proceduralGraphics: [],
+    visualRoles: [],
     validationWarnings: [],
     qualityScore: null,
   }
 
   if (!options.selectTemplate) {
+    summary.typographyStrategy = options.customizeTypography
+      ? 'Preserved (adaptive composition disabled)'
+      : 'Preserved (typography automation disabled)'
     warnings.push('Adaptive composition was not applied because template automation is disabled; existing geometry was kept.')
     if (briefOf(plan)?.composition) {
       warnings.push('The AI composition recommendation could not be applied because template automation is disabled.')
@@ -93,7 +104,7 @@ export function applyIntelligentDesign({
   const body = findText(staged.design, 'description')
   const category = findText(staged.design, 'category')
   const topicText =
-    brief?.topic || plan?.content?.topic || staged.design?.topic || topicOf(staged.design) || 'Poster'
+    semanticTopic || brief?.topic || plan?.content?.topic || staged.design?.topic || topicOf(staged.design) || 'Poster'
   const explicit = brief?.requirements?.explicit || {}
   const inferred = brief?.requirements?.inferred || {}
   const headlineEmphasis = inferred.headlineEmphasis || explicit.headlineEmphasis || 'unspecified'
@@ -118,6 +129,7 @@ export function applyIntelligentDesign({
     emphasis: headlineEmphasis === 'dominant' ? 'dominant' : headlineEmphasis === 'large' ? 'large' : 'unspecified',
     alignmentHint: explicit.alignmentHint || inferred.alignmentHint || 'unspecified',
     primaryFocus: focus,
+    styleId: style,
     scientificTopic,
     variationSeed,
     previousComposition,
@@ -152,14 +164,30 @@ export function applyIntelligentDesign({
     roles,
     scientificTopic,
     atmosphericTopic,
+    topic: semanticTopic || topicText,
+    category: staged.design?.category || '',
+    description: body?.text || staged.design?.description || '',
+    direction:
+      staged.summary?.creativeDirection ||
+      [brief?.mood, brief?.visualConcept].filter(Boolean).join(' · ') ||
+      '',
+    style,
+    variant: Number(variationSeed) || 0,
     warnings: decorationWarnings,
   })
   next = decorated.design
   warnings.push(...decorationWarnings)
+  if (options.selectPalette) next = applyProceduralPalette({ design: next, settings: options, roles })
 
   const validation = validateDesign({ design: next, baseDesign: staged.design, settings: options, assets, canvas })
   warnings.push(...validation.warnings)
-  const score = scoreDesign({ design: next, spec, assets, validation })
+  const score = scoreDesign({
+    design: next,
+    spec,
+    assets,
+    validation,
+    context: { style, scientificTopic },
+  })
 
   if (validation.errors.length) {
     warnings.push(...validation.errors)
@@ -209,6 +237,13 @@ export function applyIntelligentDesign({
   summary.focalPoint = spec.focalPoint
   summary.heroAsset = hero?.name || null
   summary.decorations = decorations
+  summary.proceduralGraphics = describeProceduralGraphics(next)
+  summary.visualRoles = Object.keys(spec.hierarchy || {}).filter((role) =>
+    ['primary-focal-point', 'secondary-focal-point', 'supporting-content'].includes(role),
+  )
+  summary.typographyStrategy = options.customizeTypography
+    ? `${spec.typographyStrategy || 'Constrained sans hierarchy'} (applied)`
+    : 'Preserved (typography automation disabled)'
   summary.validationWarnings = validation.warnings
   summary.qualityScore = score.overall
   summary.paletteLabel = paletteLabel(next)
@@ -235,6 +270,8 @@ export function applyIntelligentDesign({
       reason: selection.reason,
       focalPoint: spec.focalPoint,
       alignment: spec.alignment,
+      hierarchy: spec.hierarchy || null,
+      typographyStrategy: spec.typographyStrategy || null,
     },
     appliedDecisions: summary,
   }

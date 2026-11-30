@@ -69,6 +69,31 @@ function zoneInside(zone) {
   )
 }
 
+const MAX_LOCAL_CANDIDATES = 6
+
+function candidateIds(context, preferred) {
+  let ordered
+  if (context.scientificTopic) {
+    ordered = ['technical', 'swiss-grid', 'image-dominant', 'bold-typography', 'split-composition', 'abstract-geometric']
+  } else if (context.primaryFocus === 'illustration') {
+    ordered = ['image-dominant', 'split-composition', 'minimal-premium', 'asymmetric-editorial', 'technical', 'swiss-grid']
+  } else {
+    ordered = ['bold-typography', 'asymmetric-editorial', 'swiss-grid', 'minimal-premium', 'image-dominant', 'split-composition']
+  }
+  if (context.style === 'minimal') {
+    ordered = ['minimal-premium', 'minimal-editorial', 'swiss-grid', 'split-composition', 'image-dominant', 'bold-typography']
+  }
+  const ids = []
+  if (preferred?.id) ids.push(preferred.id)
+  ordered.forEach((id) => {
+    if (ids.length < MAX_LOCAL_CANDIDATES && !ids.includes(id)) ids.push(id)
+  })
+  COMPOSITION_IDS.forEach((id) => {
+    if (ids.length < 4 && !ids.includes(id)) ids.push(id)
+  })
+  return ids.slice(0, MAX_LOCAL_CANDIDATES)
+}
+
 export function scoreSpec(spec, context = {}) {
   const { zones, typeScale } = spec
   const titleStyle = {
@@ -98,24 +123,32 @@ export function scoreSpec(spec, context = {}) {
     : spec.id === 'technical' ? 0.6 : 1
   const headlineLength = [...String(context.title || '')].length
   const longHeadlineBonus = headlineLength > 34
-    ? spec.id === 'bold-typography' ? 1 : 0.6
+    ? ['bold-typography', 'asymmetric-editorial', 'swiss-grid'].includes(spec.id) ? 1 : 0.6
     : 0.85
+  const suitability = context.style === 'minimal'
+    ? ['minimal-premium', 'minimal-editorial'].includes(spec.id) ? 1 : 0.55
+    : context.style && context.style !== 'auto' && preferredComposition({ creativeBrief: { composition: null } }, context.style, context)?.id === spec.id
+      ? 1
+      : 0.85
 
   return (
-    zoneFit * 0.2 +
-    titleFit * 0.2 +
-    bodyFit * 0.15 +
-    hierarchy * 0.15 +
-    heroProminence * 0.12 +
-    alignmentBonus * 0.06 +
-    focusBonus * 0.05 +
-    scienceBonus * 0.04 +
-    longHeadlineBonus * 0.03
+    zoneFit * 0.18 +
+    titleFit * 0.18 +
+    bodyFit * 0.13 +
+    hierarchy * 0.13 +
+    heroProminence * 0.1 +
+    alignmentBonus * 0.05 +
+    focusBonus * 0.06 +
+    scienceBonus * 0.05 +
+    longHeadlineBonus * 0.04 +
+    suitability * 0.08
   )
 }
 
 export function buildCandidates(context) {
-  return COMPOSITION_IDS.map((id) => {
+  const preferred = preferredComposition(context.plan, context.style, context)
+  const variant = Number(context.variationSeed) || 0
+  return candidateIds(context, preferred).map((id) => {
     const spec = buildLayoutSpec({
       compositionId: id,
       content: {
@@ -125,11 +158,14 @@ export function buildCandidates(context) {
         topic: context.topic,
       },
       hero: { aspectRatio: context.aspectRatio },
-      style: context.textStyle || {},
+      style: { ...(context.textStyle || {}), styleId: context.style },
       options: {
         emphasis: context.emphasis,
         alignmentHint: context.alignmentHint,
         scientificTopic: context.scientificTopic,
+        primaryFocus: context.primaryFocus,
+        styleId: context.style,
+        variant,
       },
     })
     return { id, name: COMPOSITION_LABELS[id], spec, score: scoreSpec(spec, context) }
@@ -149,31 +185,32 @@ export function selectComposition(context = {}) {
     }
   }
 
+  const seed = Number(context.variationSeed) || 0
   if (!chosen) {
     const ranked = [...candidates].sort((a, b) => b.score - a.score)
-    const best = ranked[0]
-    // Purely visual variations rotate among strong candidates instead of
-    // regenerating content or calling Gemini again.
-    const seed = Number(context.variationSeed) || 0
-    if (seed > 0 && ranked.length > 1) {
-      const close = ranked.filter((candidate) => candidate.score >= best.score - 0.08)
-      const rotated = close[seed % close.length]
-      chosen = rotated || best
-      chosen.reason = 'local visual variation'
-    } else {
-      chosen = best
-      chosen.reason = 'local composition scoring'
-    }
+    chosen = ranked[0]
+    chosen.reason = 'local composition scoring'
   }
 
-  if (context.previousComposition && context.variationSeed > 0 && candidates.length > 1) {
+  if (seed > 0 && candidates.length > 1) {
+    // Purely visual variations rotate deterministic candidate order. The seed
+    // is local only; it never changes content or triggers another API request.
     const ranked = [...candidates].sort((a, b) => b.score - a.score)
-    const alternative = ranked.find(
-      (candidate) => candidate.id !== context.previousComposition && candidate.score >= ranked[0].score - 0.1,
-    )
-    if (alternative) {
+    const pool = ranked.filter((candidate) => candidate.score >= ranked[0].score - 0.25)
+    const rotation = chosen && !pool.includes(chosen)
+      ? [chosen, ...pool.filter((candidate) => candidate !== chosen)]
+      : pool
+    const offset = (seed - 1) % rotation.length
+    const next = rotation[offset]
+    if (context.previousComposition && next.id === context.previousComposition && rotation.length > 1) {
+      const alternative = rotation[(offset + 1) % rotation.length]
       chosen = alternative
       chosen.reason = 'alternate local composition'
+    } else if (next.id !== chosen?.id) {
+      chosen = next
+      chosen.reason = 'alternate local composition'
+    } else {
+      chosen.reason = 'local visual variation'
     }
   }
 

@@ -178,6 +178,26 @@ test('validated topic is a concise semantic topic, never the raw prompt', async 
   assert.ok(!result.content.title.includes('Color:'))
 })
 
+test('a generic brief topic never replaces the semantic subject in the original prompt', async () => {
+  const prompt = 'Create a poster about artificial intelligence using circuit imagery and a navy palette.'
+  const base = makeResponse()
+  const result = await generateDesignPlan(
+    makeRequest({ prompt }),
+    {
+      client: clientFor(
+        makeResponse({
+          content: { ...base.content, topic: 'Poster' },
+          creativeBrief: makeBrief({ topic: 'Poster' }),
+        }),
+      ),
+      timeoutMs: 1000,
+    },
+  )
+  assert.equal(result.creativeBrief.topic, 'Artificial Intelligence')
+  assert.equal(result.content.topic, 'Artificial Intelligence')
+  assert.doesNotMatch(result.content.topic, /palette|circuit|poster/i)
+})
+
 test('creative brief fields are bounded, sanitized and separated into explicit vs inferred', async () => {
   const unsafeBrief = makeBrief({
     mood: '<script>alert(1)</script> https://example.com',

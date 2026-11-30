@@ -122,6 +122,7 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
           plan,
           settings,
           style,
+          prompt: cleanPrompt,
           templates: context.templates,
           assets: context.assets,
           variationSeed: 0,
@@ -173,6 +174,7 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
       plan: result.plan,
       settings,
       style,
+      prompt: prompt.trim(),
       templates: contextRef.current.templates,
       assets: contextRef.current.assets,
       variationSeed: nextSeed,
@@ -186,12 +188,12 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
       paletteId: applied.summary?.paletteId || null,
       assetIds: applied.summary?.assetIds || [],
     })
-  }, [busy, onApply, result, settings, style, variationCount])
+  }, [busy, onApply, prompt, result, settings, style, variationCount])
 
   const summary = result?.summary || {}
   const warnings = result?.warnings || []
   const unmetRequirements = summary.unmetRequirements || []
-  const decisions = buildDesignDecisions(summary, result?.plan)
+  const decisions = buildDesignDecisions(summary, result?.plan, prompt)
 
   const inputClass =
     'h-9 w-full appearance-none rounded-lg border border-line bg-card px-3 text-[12px] text-ink outline-none focus:border-accent disabled:cursor-not-allowed disabled:opacity-50'

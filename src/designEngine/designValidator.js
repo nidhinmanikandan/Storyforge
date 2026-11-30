@@ -3,7 +3,8 @@
 import { getContentRole } from '../data/contentRoles.js'
 import { LAYER_ROLES } from '../data/defaultLayers.js'
 import { CANVAS, SAFE, blendHex, contrastRatio } from './designTokens.js'
-import { measureTextBlock, normalizeStyle } from './textMeasurement.js'
+import { displayTextLines, measureTextBlock, normalizeStyle } from './textMeasurement.js'
+import { validatePatternParams } from './proceduralGraphics.js'
 import { isProtectedLayer } from '../utils/aiDesignUtils.js'
 import { findHeroLayer, findAssetForLayer } from './assetStyling.js'
 import { getCuratedMetadata } from '../data/curatedAssetMetadata.js'
@@ -75,7 +76,9 @@ export function validateDesign({ design, baseDesign, settings = {}, assets = [],
         letterSpacing: layer.letterSpacing,
         textTransform: layer.textTransform,
       })
-      const measured = measureTextBlock(layer.text || '', Math.max(20, Number(layer.width) - 4), style)
+      const measured = measureTextBlock(layer.text || '', Math.max(20, Number(layer.width) - 4), style, {
+        lines: displayTextLines(layer),
+      })
       if (measured.height > Number(layer.height) + 6) {
         warnings.push(`${layerLabel(layer)} may overflow its box; no text was truncated.`)
       }
@@ -99,6 +102,15 @@ export function validateDesign({ design, baseDesign, settings = {}, assets = [],
       }
     }
 
+    if (layer.type === 'procedural') {
+      validatePatternParams(layer.pattern, layer.patternParams).forEach((message) =>
+        errors.push(`${layerLabel(layer)} ${message}`),
+      )
+      if (typeof layer.d === 'string' || typeof layer.script === 'string') {
+        errors.push(`${layerLabel(layer)} contains unsupported procedural payload.`)
+      }
+    }
+
     const exemptSafeArea = new Set([
       LAYER_ROLES.BACKGROUND,
       LAYER_ROLES.DECORATIVE,
@@ -110,6 +122,7 @@ export function validateDesign({ design, baseDesign, settings = {}, assets = [],
       layer.type !== 'background' &&
       !exemptSafeArea.has(layer.role) &&
       !layer.autoDecoration &&
+      !layer.autoGraphic &&
       Number.isFinite(Number(layer.x)) &&
       (Number(layer.x) < SAFE.left - 16 || Number(layer.x) + Number(layer.width) > SAFE.right + 16)
     ) {

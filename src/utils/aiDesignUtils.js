@@ -7,6 +7,7 @@ import { measureTextFit } from './textFitting.js'
 import {
   mapPaletteHintToId,
   matchesAssetSubject,
+  resolveTopic,
 } from '../../shared/creativePrompt.js'
 import {
   ALIGNMENT_VALUES,
@@ -434,8 +435,16 @@ function preserveProtectedLayers(next, base, skip) {
   return { ...next, layers }
 }
 
-export function buildDesignDecisions(summary = {}, plan = {}) {
+export function buildDesignDecisions(summary = {}, plan = {}, prompt = '') {
   const brief = planBrief(plan)
+  const interpretedTopic =
+    resolveTopic(
+      prompt,
+      summary.interpretedTopic,
+      brief?.topic,
+      plan?.content?.topic,
+      summary.appliedTopic,
+    ) || 'Not provided'
   const composition = enumValue(summary.composition || brief?.composition, COMPOSITION_VALUES, null)
   const direction =
     summary.creativeDirection ||
@@ -443,7 +452,7 @@ export function buildDesignDecisions(summary = {}, plan = {}) {
     brief?.designRationale ||
     null
   return [
-    { label: 'Interpreted topic', value: summary.interpretedTopic || brief?.topic || 'Not provided' },
+    { label: 'Interpreted topic', value: interpretedTopic },
     {
       label: 'Topic layer',
       value: summary.contentApplied ? summary.appliedTopic || 'Generated' : 'Unchanged',
@@ -472,8 +481,22 @@ export function buildDesignDecisions(summary = {}, plan = {}) {
         : 'Not applied',
     },
     { label: 'Adaptive layout', value: summary.adaptiveApplied ? 'Applied locally' : 'Not applied' },
+    {
+      label: 'Composition strategy',
+      value: summary.appliedComposition
+        ? `${summary.compositionId || summary.appliedComposition} (applied)`
+        : 'Not applied',
+    },
     { label: 'Primary focal point', value: summary.focalPoint || 'Not provided' },
     { label: 'Hero asset', value: summary.heroAsset || 'Unchanged' },
+    {
+      label: 'Typography strategy',
+      value: summary.typographyStrategy || 'Preserved',
+    },
+    {
+      label: 'Procedural graphics',
+      value: summary.proceduralGraphics?.length ? summary.proceduralGraphics.join(', ') : 'None added',
+    },
     {
       label: 'Applied palette',
       value: summary.paletteId ? `${summary.paletteLabel || summary.paletteId} (applied)` : 'Unchanged',

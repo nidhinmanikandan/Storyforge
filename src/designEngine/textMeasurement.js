@@ -139,9 +139,77 @@ export function wrapText(text, maxWidth, style = {}) {
   return lines.length ? lines : ['']
 }
 
-export function measureTextBlock(text, maxWidth, style = {}) {
+/**
+ * Balanced line breaking for display headings. Word order is unchanged; only
+ * the line breaks move. Used when typography automation is enabled.
+ */
+export function balanceHeadlineLines(text, maxWidth, style = {}) {
   const normalized = normalizeStyle(style)
-  const lines = wrapText(text, maxWidth, normalized)
+  const width = Math.max(40, Number(maxWidth) || 400)
+  return String(text ?? '')
+    .split('\n')
+    .flatMap((paragraph) => {
+      const rawWords = paragraph.trim().split(/\s+/).filter(Boolean)
+      if (!rawWords.length) return ['']
+      const words = rawWords.flatMap((word) =>
+        measureTextWidth(word, normalized) > width ? breakLongWord(word, width, normalized) : [word],
+      )
+      const greedyCount = wrapText(paragraph, width, normalized).length
+      if (words.length <= 1 || greedyCount <= 1) return [words.join(' ')]
+
+      const widths = words.map((word) => measureTextWidth(word, normalized))
+      const prefix = [0]
+      widths.forEach((value) => prefix.push(prefix[prefix.length - 1] + value + normalized.fontSize * 0.28))
+      const lineWidth = (from, to) =>
+        prefix[to] - prefix[from] - (to > from ? normalized.fontSize * 0.28 : 0)
+      const target = prefix[words.length] / greedyCount
+      const InfinityCost = Number.MAX_SAFE_INTEGER / 4
+      const costs = Array.from({ length: greedyCount + 1 }, () => Array(words.length + 1).fill(InfinityCost))
+      const cuts = Array.from({ length: greedyCount + 1 }, () => Array(words.length + 1).fill(0))
+      costs[0][0] = 0
+      for (let line = 1; line <= greedyCount; line += 1) {
+        for (let end = line; end <= words.length; end += 1) {
+          for (let start = line - 1; start < end; start += 1) {
+            if (costs[line - 1][start] >= InfinityCost) continue
+            const candidateWidth = lineWidth(start, end)
+            if (candidateWidth > width) continue
+            const cost =
+              costs[line - 1][start] + (candidateWidth - target) ** 2 + (greedyCount - line) * 4
+            if (cost < costs[line][end]) {
+              costs[line][end] = cost
+              cuts[line][end] = start
+            }
+          }
+        }
+      }
+      if (costs[greedyCount][words.length] >= InfinityCost) return wrapText(paragraph, width, normalized)
+      const lines = []
+      let end = words.length
+      for (let line = greedyCount; line > 0; line -= 1) {
+        const start = cuts[line][end]
+        lines.unshift(words.slice(start, end).join(' '))
+        end = start
+      }
+      return lines
+    })
+    .filter((line) => line !== undefined)
+}
+
+export function displayTextLines(layer) {
+  if (!layer || layer.type !== 'text') return []
+  if (Array.isArray(layer.displayLines) && layer.displayLines.length && layer.displayLines.every((line) => typeof line === 'string')) {
+    return layer.displayLines
+  }
+  return wrapText(layer.text || '', Math.max(20, Number(layer.width) - 4), normalizeStyle(layer))
+}
+
+export function measureTextBlock(text, maxWidth, style = {}, options = {}) {
+  const normalized = normalizeStyle(style)
+  const lines = Array.isArray(options.lines)
+    ? options.lines
+    : options.balance
+      ? balanceHeadlineLines(text, maxWidth, normalized)
+      : wrapText(text, maxWidth, normalized)
   const lineWidths = lines.map((line) => measureTextWidth(line, normalized))
   return {
     lines,
@@ -163,7 +231,9 @@ export function fitTextToBox(text, box, style = {}, options = {}) {
 
   for (let size = maxSize; size >= minSize; size -= step) {
     const candidateStyle = { ...normalized, fontSize: size }
-    const measured = measureTextBlock(text, width - 4, candidateStyle)
+    const measured = options.balance
+      ? measureTextBlock(text, width - 4, candidateStyle, { balance: true })
+      : measureTextBlock(text, width - 4, candidateStyle)
     if (measured.height <= height - 4 && measured.maxLineWidth <= width - 4) {
       best = { ...measured, fontSize: size, fits: true, overflow: false }
       break

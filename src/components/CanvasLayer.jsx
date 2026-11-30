@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import PosterArtwork from './PosterArtwork'
+import ProceduralGraphic from './ProceduralGraphic'
 import { fittedFontSize } from '../utils/textFitting'
+import { displayTextLines } from '../designEngine/textMeasurement.js'
 
 function Shape({ layer }) {
   const rotation = `rotate(${layer.rotation || 0} ${layer.x + layer.width / 2} ${layer.y + layer.height / 2})`
@@ -91,6 +93,7 @@ function Shape({ layer }) {
 function TextLayer({ layer, isEditing, onTextChange, onTextFinish }) {
   const inputRef = useRef(null)
   const fontSize = fittedFontSize(layer)
+  const displayValue = displayTextLines(layer).join('\n')
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -146,7 +149,7 @@ function TextLayer({ layer, isEditing, onTextChange, onTextFinish }) {
 
   return (
     <div style={sharedStyle}>
-      {layer.text || ''}
+      {displayValue}
     </div>
   )
 }
@@ -203,6 +206,12 @@ export default function CanvasLayer({
     )
   } else if (layer.type === 'shape') {
     content = <g opacity={opacity}><Shape layer={layer} /></g>
+  } else if (layer.type === 'procedural') {
+    content = (
+      <g opacity={opacity} transform={`translate(${layer.x} ${layer.y}) rotate(${layer.rotation || 0} ${layer.width / 2} ${layer.height / 2})`}>
+        <ProceduralGraphic layer={layer} />
+      </g>
+    )
   } else if (layer.type === 'svg') {
     const cx = layer.x + layer.width / 2
     const cy = layer.y + layer.height / 2

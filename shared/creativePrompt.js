@@ -43,6 +43,14 @@ const TOPIC_NOISE = /\b(?:poster|banner|flyer|graphic|artwork|design|story)\b/gi
 const INSTRUCTION_WORDS =
   /\b(?:color|colors|colour|colours|palette|image|illustration|graphic|heading|headline|font|size|large|small|dominant|bold|style|mood|background|layout|align(?:ment)?|text|using|with|showing|featuring|create|design|make|generate)\b/i
 
+// These are document labels, not semantic subjects. They may be useful as a
+// last-resort display fallback, but must never be treated as an interpreted
+// topic when a real subject can be recovered from the original prompt.
+const GENERIC_TOPICS = new Set([
+  'poster', 'banner', 'flyer', 'graphic', 'artwork', 'design', 'story',
+  'image', 'picture', 'untitled', 'story', 'social story', 'slide',
+])
+
 export function cleanBriefText(value, max = 120) {
   if (typeof value !== 'string') return ''
   const cleaned = replaceControlCharacters(value).replace(/[`\r\n\t]/g, ' ')
@@ -272,6 +280,10 @@ function titleCaseTopic(value) {
     .join(' ')
 }
 
+function isGenericTopic(value) {
+  return GENERIC_TOPICS.has(String(value || '').trim().toLowerCase())
+}
+
 function isValidTopic(value, prompt) {
   const topic = cleanBriefText(value, 80)
   if (!topic || topic.length > 80) return false
@@ -282,7 +294,13 @@ function isValidTopic(value, prompt) {
   const words = topic.split(/\s+/).filter(Boolean)
   if (!words.length || words.length > 8) return false
   if (INSTRUCTION_WORDS.test(topic)) return false
+  if (isGenericTopic(topic)) return false
   return true
+}
+
+function semanticTopic(value, prompt) {
+  if (!isValidTopic(value, prompt)) return null
+  return titleCaseTopic(cleanBriefText(value, 80))
 }
 
 function deriveTopicFromPrompt(prompt) {
@@ -310,12 +328,21 @@ function deriveTopicFromPrompt(prompt) {
   return cleanBriefText(candidate, 80)
 }
 
-export function deriveTopic(prompt, briefTopic, contentTopic) {
-  const candidates = [briefTopic, deriveTopicFromPrompt(prompt), contentTopic]
+/**
+ * Resolve a semantic subject without copying design instructions into it.
+ * Returns null when no reliable subject is available so callers can report
+ * that honestly instead of inventing "Poster".
+ */
+export function resolveTopic(prompt, ...candidates) {
   for (const candidate of candidates) {
-    if (isValidTopic(candidate, prompt)) return titleCaseTopic(cleanBriefText(candidate, 80))
+    const resolved = semanticTopic(candidate, prompt)
+    if (resolved) return resolved
   }
-  return 'Poster'
+  return semanticTopic(deriveTopicFromPrompt(prompt), prompt)
+}
+
+export function deriveTopic(prompt, briefTopic, contentTopic) {
+  return resolveTopic(prompt, briefTopic, contentTopic) || 'Poster'
 }
 
 function catalogEntries(catalog) {

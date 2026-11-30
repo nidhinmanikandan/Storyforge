@@ -4,7 +4,12 @@
 import { getContentRole } from '../data/contentRoles.js'
 import { LAYER_ROLES } from '../data/defaultLayers.js'
 import { CANVAS, SAFE, clamp } from './designTokens.js'
-import { fitTextToBox, measureTextBlock, normalizeStyle } from './textMeasurement.js'
+import {
+  displayTextLines,
+  fitTextToBox,
+  measureTextBlock,
+  normalizeStyle,
+} from './textMeasurement.js'
 import { isProtectedLayer } from '../utils/aiDesignUtils.js'
 
 const TEXT_TARGETS = new Set(['title', 'description', 'category', 'topic'])
@@ -73,7 +78,10 @@ function applyTextZone(layer, zone, options, warnings) {
   if (allowTypography) {
     patch.fontSize = Math.round(fitted.fontSize)
     patch.textAlign = zone.textAlign
-    if (role === 'title') patch.fontWeight = Math.max(700, Number(layer.fontWeight) || 700)
+    if (role === 'title') {
+      patch.fontWeight = Math.max(700, Number(layer.fontWeight) || 700)
+      if (Array.isArray(zone.lines) && zone.lines.length) patch.displayLines = [...zone.lines]
+    }
   }
   return { ...layer, ...patch }
 }
@@ -140,7 +148,9 @@ export function applyLayoutSpec({ design, spec, settings = {}, warnings = [] }) 
 export function layerTextMetrics(layer) {
   if (!layer || layer.type !== 'text') return null
   const style = textStyle(layer)
-  const measured = measureTextBlock(layer.text || '', Math.max(20, layer.width - 4), style)
+  const measured = measureTextBlock(layer.text || '', Math.max(20, layer.width - 4), style, {
+    lines: displayTextLines(layer),
+  })
   const fittedHeight = Number(layer.height) || 0
   return {
     fontSize: style.fontSize,
