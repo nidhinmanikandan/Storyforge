@@ -17,9 +17,21 @@ export async function requestDesignPlan(payload, signal, onStage) {
   }
 
   onStage?.('Generating design plan')
-  const data = await response.json().catch(() => null)
+  const text = await response.text().catch(() => '')
+  let data = null
+  try {
+    data = text ? JSON.parse(text) : null
+  } catch {
+    // Keep the raw response below so HTML/plain-text errors are still visible.
+  }
+
   if (!response.ok) {
-    throw new Error(data?.error || `Design request failed with status ${response.status}.`)
+    const backendMessage =
+      data?.error || (text && text.length <= 300 ? text.trim() : '')
+    throw new Error(
+      backendMessage ||
+        `Design request failed with status ${response.status} ${response.statusText}.`,
+    )
   }
   if (!data || typeof data !== 'object') {
     throw new Error('The server returned an invalid design plan.')

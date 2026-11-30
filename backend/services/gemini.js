@@ -40,6 +40,11 @@ function fail(message, status = 502) {
   return error;
 }
 
+const isDev = process.env.NODE_ENV !== "production";
+function devLog(label, details) {
+  if (isDev) console.log(`[design] ${label}`, details);
+}
+
 const DESIGN_STYLES = new Set([
   "auto",
   "minimal",
@@ -338,6 +343,15 @@ export async function generateDesignPlan(rawRequest) {
     throw fail("A topic or prompt is required.", 400);
   }
 
+  devLog("planner started", {
+    promptLength: context.prompt.length,
+    style: context.style,
+    settings: context.settings,
+    templates: context.templates.length,
+    assets: context.assets.length,
+    palettes: context.palettes.length,
+  });
+
   const prompt = [
     "Create a design automation plan for an editable Instagram Story poster.",
     `Topic or user prompt: "${context.prompt}"`,
@@ -375,11 +389,22 @@ export async function generateDesignPlan(rawRequest) {
         },
       });
       const text = response.text?.trim();
+      devLog("Gemini response received", {
+        finishReason: response.candidates?.[0]?.finishReason || null,
+        hasText: Boolean(text),
+        textLength: text?.length || 0,
+        attempt: attempt + 1,
+      });
       if (!text) throw fail("Gemini returned an empty design plan.");
       data = JSON.parse(text);
       break;
     } catch (error) {
       lastError = error;
+      devLog("Gemini request failed", {
+        attempt: attempt + 1,
+        status: error.status || null,
+        message: error.message,
+      });
       if (!isTemporaryError(error) || attempt === 2) break;
       await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     }
@@ -389,7 +414,15 @@ export async function generateDesignPlan(rawRequest) {
     throw lastError || fail("Could not create a design plan.");
   }
 
-  return validateDesignPlan(data, context);
+  const validated = validateDesignPlan(data, context);
+  devLog("design plan validated", {
+    templateId: validated.templateId,
+    paletteId: validated.paletteId,
+    assetAssignments: validated.assetAssignments.length,
+    contentApplied: Boolean(validated.content),
+    typographyApplied: Boolean(validated.typography),
+  });
+  return validated;
 }
 
 export async function generateStoryContent(topic) {

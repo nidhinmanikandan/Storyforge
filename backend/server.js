@@ -5,6 +5,11 @@ import { generateDesignPlan, generateStoryContent } from './services/gemini.js'
 
 const app = express()
 
+const isDev = process.env.NODE_ENV !== 'production'
+function devLog(label, details) {
+  if (isDev) console.log(`[api] ${label}`, details)
+}
+
 app.use(cors())
 app.use(express.json({ limit: '16kb' }))
 
@@ -33,15 +38,35 @@ app.post('/api/generate', async (req, res) => {
 })
 
 app.post('/api/design', async (req, res) => {
+  devLog('incoming design request', {
+    method: req.method,
+    path: req.originalUrl,
+    prompt: typeof req.body?.prompt === 'string' ? req.body.prompt.slice(0, 120) : null,
+    style: req.body?.style || 'auto',
+    templates: Array.isArray(req.body?.templates) ? req.body.templates.length : 0,
+    assets: Array.isArray(req.body?.assets) ? req.body.assets.length : 0,
+    palettes: Array.isArray(req.body?.palettes) ? req.body.palettes.length : 0,
+  })
+
   try {
     const plan = await generateDesignPlan(req.body || {});
+    devLog('design plan returned', {
+      templateId: plan.templateId,
+      paletteId: plan.paletteId,
+      assetAssignments: plan.assetAssignments?.length || 0,
+    });
     return res.json(plan);
   } catch (error) {
-    console.error('Design planning failed:', error.message);
     const status =
       Number.isInteger(error.status) && error.status >= 400 && error.status < 600
         ? error.status
         : 502;
+    console.error('Design request failed:', {
+      method: req.method,
+      path: req.originalUrl,
+      status,
+      message: error.message,
+    });
     return res.status(status).json({ error: error.message || 'Failed to create a design plan.' });
   }
 })
