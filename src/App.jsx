@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import AIDesignPanel from './components/AIDesignPanel'
 import AssetPanel from './components/AssetPanel'
 import ElementsPanel from './components/ElementsPanel'
+import ExportDialog from './components/ExportDialog'
 import IconRail from './components/IconRail'
 import LayersPanel from './components/LayersPanel'
 import PropertiesPanel from './components/PropertiesPanel'
@@ -30,6 +31,7 @@ export default function App() {
   const [isGenerating, setIsGenerating] = useState(false)
   const [error, setError] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const [activeTool, setActiveTool] = useState('text')
   const [uploadedAssets, setUploadedAssets] = useState([])
   const posterRef = useRef(null)
@@ -325,7 +327,10 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-workspace font-sans text-ink">
       <div className="flex min-h-0 min-w-[1100px] flex-1 flex-col">
-        <TopNavbar onPreview={() => setPreviewOpen(true)} />
+        <TopNavbar
+          onPreview={() => setPreviewOpen(true)}
+          onExport={() => setExportOpen(true)}
+        />
 
         <div className="flex min-h-0 flex-1">
           <IconRail activeTool={activeTool} onToolChange={setActiveTool} />
@@ -354,6 +359,10 @@ export default function App() {
           />
         </div>
       </div>
+
+      {exportOpen && (
+        <ExportDialog design={design} onClose={() => setExportOpen(false)} />
+      )}
 
       {previewOpen && (
         <div

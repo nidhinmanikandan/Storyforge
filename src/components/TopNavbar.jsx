@@ -1,6 +1,6 @@
 import { ChevronDown, Download, Eye, Sparkles } from 'lucide-react'
 
-export default function TopNavbar({ onPreview }) {
+export default function TopNavbar({ onPreview, onExport }) {
   return (
     <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-nav px-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -35,6 +35,7 @@ export default function TopNavbar({ onPreview }) {
         </button>
         <button
           type="button"
+          onClick={onExport}
           className="flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-medium text-black transition-[filter] hover:brightness-95"
         >
           <Download size={15} strokeWidth={2} />
