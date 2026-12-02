@@ -6,7 +6,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { validateStoryJpeg } from './storyImage.js'
 
-export async function startTemporaryImageHost(image) {
+function logImageHost(stage, fields = {}) {
+  console.info(`[instagram-publish] ${JSON.stringify({ stage: `local_image_${stage}`, ...fields })}`)
+}
+
+function verificationError(message, cause) {
+  const error = new Error(message, { cause })
+  error.code = 'IMAGE_SERVER_LOCAL_VERIFY_FAILED'
+  return error
+}
+
+export async function startTemporaryImageHost(image, { port = 5001, logger = logImageHost } = {}) {
   validateStoryJpeg(image)
   const directory = await mkdtemp(join(tmpdir(), 'storyforge-story-'))
   const filename = `${randomBytes(32).toString('hex')}.jpg`
@@ -41,7 +51,7 @@ export async function startTemporaryImageHost(image) {
 
     await new Promise((resolve, reject) => {
       server.once('error', reject)
-      server.listen(5001, '127.0.0.1', () => {
+      server.listen(port, '127.0.0.1', () => {
         server.off('error', reject)
         resolve()
       })
@@ -62,6 +72,52 @@ export async function startTemporaryImageHost(image) {
       return closePromise
     }
 
+    const actualPort = server.address().port
+    try {
+      const response = await fetch(`http://127.0.0.1:${actualPort}/images/${filename}`, {
+        signal: AbortSignal.timeout(5000),
+        cache: 'no-store',
+      })
+      const contentType = response.headers.get('content-type')
+      if (response.status !== 200 || contentType?.split(';')[0].trim().toLowerCase() !== 'image/jpeg') {
+        logger('verification_failed', { status: response.status, contentType })
+        throw verificationError('The temporary image server did not return the expected JPEG response.')
+      }
+
+      const servedImage = Buffer.from(await response.arrayBuffer())
+      try {
+        validateStoryJpeg(servedImage)
+      } catch (error) {
+        logger('verification_failed', {
+          status: response.status,
+          contentType,
+          expectedBytes: image.length,
+          receivedBytes: servedImage.length,
+        })
+        throw verificationError('The temporary image server returned invalid JPEG bytes.', error)
+      }
+      if (!servedImage.equals(image)) {
+        logger('verification_failed', {
+          status: response.status,
+          contentType,
+          expectedBytes: image.length,
+          receivedBytes: servedImage.length,
+        })
+        throw verificationError('The temporary image server returned bytes different from the exported JPEG.')
+      }
+      logger('verified', { port: actualPort, status: response.status, contentType, imageBytes: servedImage.length })
+    } catch (error) {
+      await close()
+      if (error?.code === 'IMAGE_SERVER_LOCAL_VERIFY_FAILED') throw error
+      logger('verification_failed', {
+        port: actualPort,
+        errorCode: /^[A-Z0-9_]+$/.test(error?.cause?.code || error?.code || '')
+          ? error.cause?.code || error.code
+          : error?.name || 'REQUEST_FAILED',
+      })
+      throw verificationError('The temporary image server could not be verified locally.', error)
+    }
+
     expiryTimer = setTimeout(() => {
       void close().catch((error) => console.error('Temporary Instagram image cleanup failed:', error.message))
     }, 10 * 60 * 1000)
@@ -69,6 +125,7 @@ export async function startTemporaryImageHost(image) {
 
     return {
       path: `/images/${filename}`,
+      port: actualPort,
       close,
     }
   } catch (error) {

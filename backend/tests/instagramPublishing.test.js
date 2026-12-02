@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { createApp } from '../app.js'
 import {
@@ -8,6 +10,12 @@ import {
 } from '../services/instagramApi.js'
 import { createInstagramPublisher } from '../services/instagramPublishing.js'
 import { StoryImageError, validateStoryJpeg } from '../services/storyImage.js'
+import { extractCloudflareUrl, startCloudflareTunnel } from '../services/cloudflareTunnel.js'
+import { startTemporaryImageHost } from '../services/temporaryImageHost.js'
+
+function resolveTestHostname(hostname, options, callback) {
+  callback(null, [{ address: '192.0.2.10', family: 4 }, { address: '2001:db8::10', family: 6 }])
+}
 
 function makeJpeg(width = 1080, height = 1920) {
   const sof = Buffer.from([
@@ -40,9 +48,79 @@ test('JPEG validation requires a correctly sized JPEG and rejects invalid dimens
   assert.throws(() => validateStoryJpeg(Buffer.from('not a jpeg')), StoryImageError)
 })
 
+test('temporary image host serves only the registered JPEG route', async () => {
+  const jpeg = makeJpeg()
+  const host = await startTemporaryImageHost(jpeg, { port: 0 })
+  try {
+    const root = await fetch(`http://127.0.0.1:${host.port}/`)
+    assert.equal(root.status, 404)
+
+    const response = await fetch(`http://127.0.0.1:${host.port}${host.path}`)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'image/jpeg')
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), jpeg)
+
+    const unregistered = await fetch(`http://127.0.0.1:${host.port}/images/${'a'.repeat(64)}.jpg`)
+    assert.equal(unregistered.status, 404)
+  } finally {
+    await host.close()
+  }
+})
+
+test('Cloudflare URL parser accepts only complete HTTPS trycloudflare origins', () => {
+  assert.equal(extractCloudflareUrl('Tunnel ready: https://story-poster.trycloudflare.com/'), 'https://story-poster.trycloudflare.com')
+  assert.equal(extractCloudflareUrl('Tunnel ready: https://story-poster.trycloudflare.com.evil.example'), null)
+  assert.equal(extractCloudflareUrl('Tunnel ready: http://story-poster.trycloudflare.com'), null)
+  assert.equal(extractCloudflareUrl('Tunnel ready: https://user@story-poster.trycloudflare.com'), null)
+})
+
+test('Cloudflare startup parses fragmented output and points only to the image server', async () => {
+  class FakeChild extends EventEmitter {
+    constructor() {
+      super()
+      this.stdout = new PassThrough()
+      this.stderr = new PassThrough()
+      this.exitCode = null
+      this.signalCode = null
+    }
+
+    kill() {
+      queueMicrotask(() => {
+        this.exitCode = 0
+        this.emit('exit', 0, null)
+      })
+      return true
+    }
+  }
+
+  const child = new FakeChild()
+  const logs = []
+  const tunnel = await startCloudflareTunnel({
+    logger: (...args) => logs.push(args),
+    spawnImpl: (command, args) => {
+      assert.equal(command, 'cloudflared')
+      assert.deepEqual(args, ['tunnel', '--url', 'http://127.0.0.1:5001', '--no-autoupdate'])
+      queueMicrotask(() => {
+        child.stdout.write('Quick Tunnel: https://story-')
+        child.stderr.write('unrelated diagnostic output\n')
+        child.stdout.write('poster.trycloudflare.com/\r\n')
+        child.stdout.write('Tunnel route: https://second-generated.trycloudflare.com\n')
+      })
+      return child
+    },
+  })
+
+  assert.equal(tunnel.url, 'https://story-poster.trycloudflare.com')
+  assert.ok(logs.some(([stage]) => stage === 'url_detected'))
+  assert.equal(logs.filter(([stage]) => stage === 'url_detected').length, 1)
+  assert.equal(logs.find(([stage]) => stage === 'url_detected')[1].hostname, 'story-poster.trycloudflare.com')
+  await tunnel.close()
+})
+
 test('publish workflow verifies public bytes, publishes once, and always cleans up', async () => {
   const jpeg = makeJpeg()
   const events = []
+  const logs = []
   const publisher = createInstagramPublisher({
     verifyAccount: async () => {
       events.push('verify')
@@ -65,6 +143,12 @@ test('publish workflow verifies public bytes, publishes once, and always cleans 
       assert.equal(url, 'https://test.trycloudflare.com/images/opaque.jpg')
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
     },
+    dnsLookupImpl: (hostname, options, callback) => {
+      assert.equal(hostname, 'test.trycloudflare.com')
+      assert.equal(options.order, 'ipv4first')
+      callback(null, [{ address: '192.0.2.10', family: 4 }])
+    },
+    logger: (stage, fields) => logs.push({ stage, ...fields }),
     createContainer: async (url) => {
       assert.equal(url, 'https://test.trycloudflare.com/images/opaque.jpg')
       events.push('container')
@@ -94,6 +178,93 @@ test('publish workflow verifies public bytes, publishes once, and always cleans 
     'close-tunnel',
     'close-host',
   ])
+  assert.deepEqual(
+    logs.find(({ stage }) => stage === 'public_image_url_constructed'),
+    {
+      stage: 'public_image_url_constructed',
+      hostname: 'test.trycloudflare.com',
+      tunnelUrl: 'https://test.trycloudflare.com',
+      localImageUrl: 'http://127.0.0.1:5001/images/opaque.jpg',
+      publicImageUrl: 'https://test.trycloudflare.com/images/opaque.jpg',
+    },
+  )
+})
+
+test('public image verification retries DNS and HTTP readiness until exact JPEG bytes are reachable', async () => {
+  const jpeg = makeJpeg()
+  const logs = []
+  let probes = 0
+  const publisher = createInstagramPublisher({
+    verifyAccount: async () => ({ credentials: {} }),
+    createImageHost: async () => ({ path: '/images/opaque.jpg', port: 5001, close: async () => {} }),
+    createTunnel: async () => ({
+      url: 'https://test.trycloudflare.com',
+      assertRunning() {},
+      close: async () => {},
+    }),
+    fetchImpl: async () => {
+      probes += 1
+      if (probes === 1) {
+        const error = new TypeError('fetch failed')
+        error.cause = Object.assign(new Error('DNS lookup failed'), { code: 'ENOTFOUND' })
+        throw error
+      }
+      if (probes === 2) {
+        return new Response('Tunnel is starting', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      }
+      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
+    },
+    dnsLookupImpl: resolveTestHostname,
+    createContainer: async () => 'container-1',
+    waitForContainer: async () => {},
+    publishContainer: async () => 'media-1',
+    publicImageTimeoutMs: 1000,
+    publicImageRetryDelayMs: 0,
+    logger: (stage, fields) => logs.push({ stage, ...fields }),
+  })
+
+  assert.deepEqual(await publisher.publishStory(jpeg), { mediaId: 'media-1' })
+  assert.equal(probes, 3)
+  assert.ok(logs.some((entry) => entry.stage === 'public_image_probe' && entry.errorCode === 'ENOTFOUND'))
+  assert.ok(logs.some((entry) => entry.stage === 'public_image_probe' && entry.status === 502))
+  assert.ok(logs.some((entry) => entry.stage === 'public_image_verified' && entry.status === 200))
+})
+
+test('public image verification reports final HTTP status and stage on timeout', async () => {
+  const jpeg = makeJpeg()
+  const logs = []
+  const publisher = createInstagramPublisher({
+    verifyAccount: async () => ({ credentials: {} }),
+    createImageHost: async () => ({ path: '/images/opaque.jpg', close: async () => {} }),
+    createTunnel: async () => ({
+      url: 'https://test.trycloudflare.com',
+      assertRunning() {},
+      close: async () => {},
+    }),
+    fetchImpl: async () =>
+      new Response('not ready', { status: 404, headers: { 'Content-Type': 'text/plain' } }),
+    dnsLookupImpl: resolveTestHostname,
+    publicImageTimeoutMs: 10,
+    publicImageRetryDelayMs: 0,
+    logger: (stage, fields) => logs.push({ stage, ...fields }),
+  })
+
+  await assert.rejects(publisher.publishStory(jpeg), {
+    code: 'IMAGE_HOST_UNAVAILABLE',
+    message: /last response was HTTP 404 \(text\/plain\)/,
+  })
+  assert.ok(
+    logs.some(
+      (entry) =>
+        entry.stage === 'stage_failed' &&
+        entry.failedAtStage === 'public_image_verification' &&
+        entry.errorCode === 'IMAGE_HOST_UNAVAILABLE',
+    ),
+  )
+  assert.ok(logs.some((entry) => entry.stage === 'public_image_verification_failed' && entry.status === 404))
 })
 
 test('publish workflow allows only one active operation and cleans resources on failure', async () => {
@@ -112,6 +283,7 @@ test('publish workflow allows only one active operation and cleans resources on 
       close: async () => {},
     }),
     fetchImpl: async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }),
+    dnsLookupImpl: resolveTestHostname,
     createContainer: async () => {
       throw new InstagramApiError('container failed', 'INSTAGRAM_CONTAINER_FAILED')
     },
@@ -152,6 +324,7 @@ test('idempotency reuses confirmed results and blocks another publish after an u
       close: async () => {},
     }),
     fetchImpl: async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }),
+    dnsLookupImpl: resolveTestHostname,
     createContainer: async () => 'container-1',
     waitForContainer: async () => {},
     publishContainer: async () => {
@@ -174,6 +347,7 @@ test('idempotency reuses confirmed results and blocks another publish after an u
       close: async () => {},
     }),
     fetchImpl: async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }),
+    dnsLookupImpl: resolveTestHostname,
     createContainer: async () => 'container-1',
     waitForContainer: async () => {},
     publishContainer: async () => {

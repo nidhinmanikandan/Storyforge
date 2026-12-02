@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { lookup as dnsLookup } from 'node:dns'
 import {
   createStoryContainer,
   publishStoryContainer,
@@ -10,8 +11,51 @@ import { startTemporaryImageHost } from './temporaryImageHost.js'
 import { validateStoryJpeg } from './storyImage.js'
 
 const activeCleanups = new Set()
-const PUBLIC_IMAGE_TIMEOUT_MS = 60000
+const PUBLIC_IMAGE_TIMEOUT_MS = 120000
+const PUBLIC_IMAGE_REQUEST_TIMEOUT_MS = 5000
+const PUBLIC_IMAGE_RETRY_DELAY_MS = 1000
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
+
+function logPublishingStage(stage, fields = {}) {
+  console.info(`[instagram-publish] ${JSON.stringify({ stage, ...fields })}`)
+}
+
+function safeErrorCode(error) {
+  const code = error?.cause?.code || error?.code
+  return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : error?.name || 'REQUEST_FAILED'
+}
+
+function lookupHostname(hostname, lookupImpl, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let completed = false
+    const timer = setTimeout(() => {
+      completed = true
+      const error = new Error('Public hostname DNS lookup timed out.')
+      error.code = 'DNS_LOOKUP_TIMEOUT'
+      reject(error)
+    }, timeoutMs)
+
+    try {
+      lookupImpl(hostname, { all: true, order: 'ipv4first' }, (error, addresses) => {
+        if (completed) return
+        completed = true
+        clearTimeout(timer)
+        if (error) return reject(error)
+        if (!Array.isArray(addresses) || addresses.length === 0) {
+          const noAddressError = new Error('Public hostname returned no IP addresses.')
+          noAddressError.code = 'DNS_NO_ADDRESSES'
+          return reject(noAddressError)
+        }
+        return resolve(addresses)
+      })
+    } catch (error) {
+      if (completed) return
+      completed = true
+      clearTimeout(timer)
+      reject(error)
+    }
+  })
+}
 
 export class PublishingError extends Error {
   constructor(message, code = 'INSTAGRAM_PUBLISH_FAILED', status = 502, options = {}) {
@@ -25,39 +69,142 @@ export class PublishingError extends Error {
 async function waitForPublicImage(
   url,
   expectedImage,
-  { fetchImpl = fetch, timeoutMs = PUBLIC_IMAGE_TIMEOUT_MS, isCancelled = () => false } = {},
+  {
+    fetchImpl = fetch,
+    timeoutMs = PUBLIC_IMAGE_TIMEOUT_MS,
+    requestTimeoutMs = PUBLIC_IMAGE_REQUEST_TIMEOUT_MS,
+    retryDelayMs = PUBLIC_IMAGE_RETRY_DELAY_MS,
+    lookupImpl = dnsLookup,
+    isCancelled = () => false,
+    assertTunnelRunning = () => {},
+    logger = logPublishingStage,
+  } = {},
 ) {
   const deadline = Date.now() + timeoutMs
-  let lastError
+  const startedAt = Date.now()
+  const hostname = new URL(url).hostname
+  let lastProbe = { kind: 'not_yet_probed' }
+  let lastLoggedProbe = ''
+  let lastLoggedDns = ''
+  let attempt = 0
+  const logProbe = () => {
+    const probeSignature = JSON.stringify(lastProbe)
+    if (probeSignature !== lastLoggedProbe) {
+      logger('public_image_probe', { attempt, ...lastProbe })
+      lastLoggedProbe = probeSignature
+    }
+  }
+
+  const waitBeforeRetry = async () => {
+    const remaining = deadline - Date.now()
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(retryDelayMs, remaining)))
+  }
+
   while (Date.now() < deadline) {
     if (isCancelled()) {
       throw new PublishingError('Story publishing was stopped because the backend is shutting down.', 'PUBLISHING_SHUTDOWN', 503)
     }
+    assertTunnelRunning()
+    attempt += 1
+    let addresses
+    try {
+      addresses = await lookupHostname(
+        hostname,
+        lookupImpl,
+        Math.max(1, Math.min(requestTimeoutMs, deadline - Date.now())),
+      )
+    } catch (error) {
+      lastProbe = { kind: 'dns_error', hostname, errorCode: safeErrorCode(error) }
+      logProbe()
+      await waitBeforeRetry()
+      continue
+    }
+
+    const addressFamilies = [...new Set(addresses.map(({ family }) => family))]
+    const dnsSignature = JSON.stringify({ hostname, addressFamilies })
+    if (dnsSignature !== lastLoggedDns) {
+      logger('public_image_dns_resolved', { hostname, addressFamilies })
+      lastLoggedDns = dnsSignature
+    }
+
     const controller = new AbortController()
-    const requestTimer = setTimeout(() => controller.abort(), 8000)
+    const requestTimer = setTimeout(
+      () => controller.abort(),
+      Math.max(1, Math.min(requestTimeoutMs, deadline - Date.now())),
+    )
     try {
       const response = await fetchImpl(url, { signal: controller.signal, cache: 'no-store' })
-      if (response.ok && response.headers.get('content-type')?.split(';')[0] === 'image/jpeg') {
-        const contentLength = response.headers.get('content-length')
-        if (contentLength && Number(contentLength) !== expectedImage.length) {
-          throw new Error('The public image did not match the exported JPEG.')
+      const contentType = response.headers.get('content-type')?.slice(0, 100) || null
+      if (response.status !== 200) {
+        lastProbe = { kind: 'http_response', hostname, status: response.status, contentType }
+      } else if (contentType?.split(';')[0].trim().toLowerCase() !== 'image/jpeg') {
+        lastProbe = { kind: 'wrong_content_type', hostname, status: response.status, contentType }
+      } else {
+        const contentLength = Number(response.headers.get('content-length'))
+        if (Number.isFinite(contentLength) && contentLength > 0 && contentLength !== expectedImage.length) {
+          lastProbe = {
+            kind: 'byte_length_mismatch',
+            hostname,
+            status: response.status,
+            contentType,
+            expectedBytes: expectedImage.length,
+            receivedBytes: contentLength,
+          }
+        } else {
+          const publishedImage = Buffer.from(await response.arrayBuffer())
+          if (publishedImage.equals(expectedImage)) {
+            logger('public_image_verified', {
+              status: response.status,
+              contentType,
+              imageBytes: publishedImage.length,
+              attempts: attempt,
+              elapsedMs: Date.now() - startedAt,
+            })
+            return
+          }
+          lastProbe = {
+            kind: 'jpeg_bytes_mismatch',
+            hostname,
+            status: response.status,
+            contentType,
+            expectedBytes: expectedImage.length,
+            receivedBytes: publishedImage.length,
+          }
         }
-        const publishedImage = Buffer.from(await response.arrayBuffer())
-        if (publishedImage.equals(expectedImage)) return
       }
-      lastError = new Error('The public image host is not ready.')
     } catch (error) {
-      lastError = error
+      lastProbe = { kind: 'public_fetch_error', hostname, errorCode: safeErrorCode(error) }
     } finally {
       clearTimeout(requestTimer)
     }
-    await new Promise((resolve) => setTimeout(resolve, 500))
+
+    logProbe()
+    await waitBeforeRetry()
+  }
+
+  logger('public_image_verification_failed', {
+    attempts: attempt,
+    elapsedMs: Date.now() - startedAt,
+    ...lastProbe,
+  })
+  let description = 'no successful HTTP response'
+  if (lastProbe.kind === 'http_response') {
+    description = `last response was HTTP ${lastProbe.status}${lastProbe.contentType ? ` (${lastProbe.contentType})` : ''}`
+  } else if (lastProbe.kind === 'wrong_content_type') {
+    description = `last response was HTTP ${lastProbe.status} with content-type ${lastProbe.contentType || 'missing'}`
+  } else if (lastProbe.kind === 'network_error') {
+    description = `last network error was ${lastProbe.errorCode}`
+  } else if (lastProbe.kind === 'dns_error') {
+    description = `DNS lookup for ${lastProbe.hostname} failed with ${lastProbe.errorCode}`
+  } else if (lastProbe.kind === 'public_fetch_error') {
+    description = `request to ${lastProbe.hostname} failed with ${lastProbe.errorCode}`
+  } else if (lastProbe.kind === 'byte_length_mismatch' || lastProbe.kind === 'jpeg_bytes_mismatch') {
+    description = `last response was HTTP ${lastProbe.status}, image/jpeg, with ${lastProbe.receivedBytes} bytes instead of ${lastProbe.expectedBytes}`
   }
   throw new PublishingError(
-    'The temporary image host could not be verified by Instagram. Check the Cloudflare connection and try again.',
+    `The public Story image could not be verified before timeout; ${description}. Check the Cloudflare connection and try again.`,
     'IMAGE_HOST_UNAVAILABLE',
     504,
-    { cause: lastError },
   )
 }
 
@@ -69,6 +216,11 @@ export function createInstagramPublisher({
   createImageHost = startTemporaryImageHost,
   createTunnel = startCloudflareTunnel,
   fetchImpl = fetch,
+  dnsLookupImpl = dnsLookup,
+  publicImageTimeoutMs = PUBLIC_IMAGE_TIMEOUT_MS,
+  publicImageRequestTimeoutMs = PUBLIC_IMAGE_REQUEST_TIMEOUT_MS,
+  publicImageRetryDelayMs = PUBLIC_IMAGE_RETRY_DELAY_MS,
+  logger = logPublishingStage,
 } = {}) {
   let publishing = false
   let shuttingDown = false
@@ -138,28 +290,61 @@ export function createInstagramPublisher({
 
     activeCleanup = cleanup
     activeCleanups.add(cleanup)
+    let stage = 'account_verification'
     try {
       const { credentials } = await verifyAccount()
+      logger('account_verified')
+      stage = 'temporary_image_server_start'
       ensureActive()
-      imageHost = await createImageHost(image)
+      imageHost = await createImageHost(image, { logger })
+      logger('temporary_image_server_ready', {
+        port: imageHost.port || 5001,
+        imageBytes: image.length,
+        locallyVerified: true,
+      })
+      stage = 'cloudflare_tunnel_startup'
       ensureActive()
       tunnelStartupController = new AbortController()
-      tunnel = await createTunnel({ signal: tunnelStartupController.signal })
+      tunnel = await createTunnel({ signal: tunnelStartupController.signal, logger })
       tunnelStartupController = null
       ensureActive()
-      const publicUrl = new URL(imageHost.path, `${tunnel.url}/`).href
-      await waitForPublicImage(publicUrl, image, { fetchImpl, isCancelled: () => shuttingDown })
+      logger('tunnel_ready')
+      stage = 'public_image_verification'
+      const publicImageUrl = new URL(imageHost.path, `${tunnel.url}/`)
+      const publicUrl = publicImageUrl.href
+      const urlDetails = { hostname: publicImageUrl.hostname }
+      if (process.env.NODE_ENV !== 'production') {
+        urlDetails.tunnelUrl = tunnel.url
+        urlDetails.localImageUrl = `http://127.0.0.1:${imageHost.port || 5001}${imageHost.path}`
+        urlDetails.publicImageUrl = publicUrl
+      }
+      logger('public_image_url_constructed', urlDetails)
+      await waitForPublicImage(publicUrl, image, {
+        fetchImpl,
+        timeoutMs: publicImageTimeoutMs,
+        requestTimeoutMs: publicImageRequestTimeoutMs,
+        retryDelayMs: publicImageRetryDelayMs,
+        lookupImpl: dnsLookupImpl,
+        isCancelled: () => shuttingDown,
+        assertTunnelRunning: () => tunnel.assertRunning(),
+        logger,
+      })
       ensureActive()
-      tunnel.assertRunning()
 
+      stage = 'media_container_creation'
       const containerId = await createContainer(publicUrl, { credentials })
+      logger('media_container_created')
       ensureActive()
+      stage = 'container_processing'
       await waitForContainer(containerId, { credentials })
       ensureActive()
       tunnel.assertRunning()
+      stage = 'media_publish'
       const mediaId = await publishContainer(containerId, { credentials })
+      logger('publish_confirmed')
       return { mediaId }
     } catch (error) {
+      logger('stage_failed', { failedAtStage: stage, errorCode: safeErrorCode(error) })
       if (shuttingDown) {
         throw new PublishingError(
           'Story publishing was stopped because the backend is shutting down.',
@@ -179,13 +364,25 @@ export function createInstagramPublisher({
           { cause: error },
         )
       }
-      if (error?.message === 'Could not start cloudflared. Confirm it is installed and available on PATH.') {
+      if (error?.code === 'CLOUDFLARED_SPAWN_FAILED') {
         throw new PublishingError(error.message, 'CLOUDFLARED_UNAVAILABLE', 503, { cause: error })
       }
-      if (error?.message === 'Cloudflare Tunnel did not start in time.') {
+      if (error?.code === 'IMAGE_SERVER_LOCAL_VERIFY_FAILED') {
+        throw new PublishingError(
+          'The temporary image server could not serve the exported JPEG locally.',
+          'IMAGE_SERVER_LOCAL_VERIFY_FAILED',
+          503,
+          { cause: error },
+        )
+      }
+      if (error?.code === 'CLOUDFLARE_START_TIMEOUT') {
         throw new PublishingError(error.message, 'CLOUDFLARE_START_TIMEOUT', 504, { cause: error })
       }
-      if (error?.message === 'Cloudflare Tunnel stopped before publishing completed.') {
+      if (
+        error?.code === 'CLOUDFLARE_TUNNEL_STOPPED' ||
+        error?.code === 'CLOUDFLARE_EXITED_EARLY' ||
+        error?.code === 'CLOUDFLARE_START_CANCELLED'
+      ) {
         throw new PublishingError(error.message, 'CLOUDFLARE_TUNNEL_STOPPED', 502, { cause: error })
       }
       throw new PublishingError(
