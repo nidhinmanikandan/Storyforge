@@ -105,9 +105,16 @@ function breakLongWord(word, maxWidth, style) {
   return pieces.length ? pieces : [word]
 }
 
-export function wrapText(text, maxWidth, style = {}) {
+/**
+ * Wrap at word boundaries using the same measurements as the renderer.
+ * `allowWordBreaking` is intentionally opt-in: layout fitting first tries to
+ * keep every ordinary word intact and only splits a string that is wider than
+ * the entire line at the minimum allowed font size.
+ */
+export function wrapText(text, maxWidth, style = {}, options = {}) {
   const normalized = normalizeStyle(style)
   const width = Math.max(40, Number(maxWidth) || 400)
+  const allowWordBreaking = options.allowWordBreaking === true
   const paragraphs = String(text ?? '').split('\n')
   const lines = []
   paragraphs.forEach((paragraph) => {
@@ -123,7 +130,13 @@ export function wrapText(text, maxWidth, style = {}) {
           lines.push(line)
           line = ''
         }
-        breakLongWord(word, width, normalized).forEach((piece) => lines.push(piece))
+        if (allowWordBreaking) {
+          breakLongWord(word, width, normalized).forEach((piece) => lines.push(piece))
+        } else {
+          // Preserve the word. The caller detects that this line overflows and
+          // either shrinks the type, widens the region or reflows the layout.
+          lines.push(word)
+        }
         return
       }
       const candidate = line ? `${line} ${word}` : word
@@ -143,18 +156,21 @@ export function wrapText(text, maxWidth, style = {}) {
  * Balanced line breaking for display headings. Word order is unchanged; only
  * the line breaks move. Used when typography automation is enabled.
  */
-export function balanceHeadlineLines(text, maxWidth, style = {}) {
+export function balanceHeadlineLines(text, maxWidth, style = {}, options = {}) {
   const normalized = normalizeStyle(style)
   const width = Math.max(40, Number(maxWidth) || 400)
+  const allowWordBreaking = options.allowWordBreaking === true
   return String(text ?? '')
     .split('\n')
     .flatMap((paragraph) => {
       const rawWords = paragraph.trim().split(/\s+/).filter(Boolean)
       if (!rawWords.length) return ['']
       const words = rawWords.flatMap((word) =>
-        measureTextWidth(word, normalized) > width ? breakLongWord(word, width, normalized) : [word],
+        allowWordBreaking && measureTextWidth(word, normalized) > width
+          ? breakLongWord(word, width, normalized)
+          : [word],
       )
-      const greedyCount = wrapText(paragraph, width, normalized).length
+      const greedyCount = wrapText(paragraph, width, normalized, { allowWordBreaking }).length
       if (words.length <= 1 || greedyCount <= 1) return [words.join(' ')]
 
       const widths = words.map((word) => measureTextWidth(word, normalized))
@@ -182,7 +198,9 @@ export function balanceHeadlineLines(text, maxWidth, style = {}) {
           }
         }
       }
-      if (costs[greedyCount][words.length] >= InfinityCost) return wrapText(paragraph, width, normalized)
+      if (costs[greedyCount][words.length] >= InfinityCost) {
+        return wrapText(paragraph, width, normalized, { allowWordBreaking })
+      }
       const lines = []
       let end = words.length
       for (let line = greedyCount; line > 0; line -= 1) {
@@ -200,16 +218,22 @@ export function displayTextLines(layer) {
   if (Array.isArray(layer.displayLines) && layer.displayLines.length && layer.displayLines.every((line) => typeof line === 'string')) {
     return layer.displayLines
   }
-  return wrapText(layer.text || '', Math.max(20, Number(layer.width) - 4), normalizeStyle(layer))
+  // No layout-supplied lines (for example, when typography automation is
+  // disabled): mirror the renderer's CSS, which only breaks a word that is
+  // wider than the entire text box.
+  return wrapText(layer.text || '', Math.max(20, Number(layer.width) - 4), normalizeStyle(layer), {
+    allowWordBreaking: true,
+  })
 }
 
 export function measureTextBlock(text, maxWidth, style = {}, options = {}) {
   const normalized = normalizeStyle(style)
+  const allowWordBreaking = options.allowWordBreaking === true
   const lines = Array.isArray(options.lines)
     ? options.lines
     : options.balance
-      ? balanceHeadlineLines(text, maxWidth, normalized)
-      : wrapText(text, maxWidth, normalized)
+      ? balanceHeadlineLines(text, maxWidth, normalized, { allowWordBreaking })
+      : wrapText(text, maxWidth, normalized, { allowWordBreaking })
   const lineWidths = lines.map((line) => measureTextWidth(line, normalized))
   return {
     lines,
@@ -217,7 +241,13 @@ export function measureTextBlock(text, maxWidth, style = {}, options = {}) {
     maxLineWidth: lineWidths.length ? Math.max(...lineWidths) : 0,
     height: lines.length * normalized.fontSize * normalized.lineHeight,
     fontSize: normalized.fontSize,
+    lineWidths,
+    allowWordBreaking,
   }
+}
+
+function comparableText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim()
 }
 
 export function fitTextToBox(text, box, style = {}, options = {}) {
@@ -227,29 +257,45 @@ export function fitTextToBox(text, box, style = {}, options = {}) {
   const maxSize = Math.max(normalized.fontSize, Math.min(Number(options.maxSize) || 180, 180))
   const minSize = Math.max(8, Math.min(Number(options.minSize) || 24, maxSize))
   const step = Math.max(1, Math.min(Number(options.step) || 2, 8))
+  const useBalance = Boolean(options.balance)
   let best = null
 
+  // First pass: preserve every word. If the text cannot fit at the minimum
+  // allowed size, only then allow an exceptionally long unbreakable string to
+  // be split as a final safety measure.
   for (let size = maxSize; size >= minSize; size -= step) {
     const candidateStyle = { ...normalized, fontSize: size }
-    const measured = options.balance
-      ? measureTextBlock(text, width - 4, candidateStyle, { balance: true })
-      : measureTextBlock(text, width - 4, candidateStyle)
-    if (measured.height <= height - 4 && measured.maxLineWidth <= width - 4) {
-      best = { ...measured, fontSize: size, fits: true, overflow: false }
+    const measured = measureTextBlock(text, width - 4, candidateStyle, {
+      balance: useBalance,
+      allowWordBreaking: false,
+    })
+    const fits = measured.height <= height - 4 && measured.maxLineWidth <= width - 4
+    if (fits) {
+      best = { ...measured, fontSize: size, fits: true, overflow: false, forcedWordBreaks: false }
       break
     }
     if (!best || measured.height < best.height) {
-      best = { ...measured, fontSize: size, fits: false, overflow: true }
+      best = { ...measured, fontSize: size, fits: false, overflow: true, forcedWordBreaks: false }
     }
   }
 
-  return best || {
-    lines: wrapText(text, width, normalized),
-    lineCount: 1,
-    maxLineWidth: 0,
-    height: normalized.fontSize * normalized.lineHeight,
-    fontSize: minSize,
-    fits: false,
-    overflow: true,
+  const fallback = () => {
+    const fallbackStyle = { ...normalized, fontSize: minSize }
+    const measured = measureTextBlock(text, width - 4, fallbackStyle, {
+      balance: false,
+      allowWordBreaking: true,
+    })
+    const forcedWordBreaks = comparableText(measured.lines.join(' ')) !== comparableText(visibleText(text, normalized))
+    return {
+      ...measured,
+      fontSize: minSize,
+      fits: measured.height <= height - 4 && measured.maxLineWidth <= width - 4,
+      overflow: measured.height > height - 4 || measured.maxLineWidth > width - 4,
+      forcedWordBreaks,
+    }
   }
+
+  if (!best) return fallback()
+  if (best.fits) return best
+  return fallback()
 }

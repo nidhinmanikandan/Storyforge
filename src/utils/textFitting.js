@@ -1,3 +1,12 @@
+import {
+  displayTextLines,
+  measureTextBlock,
+  normalizeStyle,
+  wrapText,
+} from '../designEngine/textMeasurement.js'
+
+// Legacy character-based helper retained for callers that intentionally only
+// need a character estimate (for example a compact template preview).
 export function wrapLines(text = '', maxChars = 12) {
   const paragraphs = String(text || '').split('\n')
   const lines = []
@@ -32,38 +41,70 @@ export function wrapLines(text = '', maxChars = 12) {
   return lines.length ? lines : ['']
 }
 
+function measuredLines(layer, fontSize) {
+  const style = normalizeStyle({ ...layer, fontSize })
+  if (
+    Array.isArray(layer.displayLines) &&
+    layer.displayLines.length &&
+    layer.displayLines.every((line) => typeof line === 'string')
+  ) {
+    return displayTextLines(layer)
+  }
+  return wrapText(layer.text || '', Math.max(20, Number(layer.width) - 4), style, {
+    allowWordBreaking: true,
+  })
+}
+
+/**
+ * The renderer and the engine now use the same measured wrapping. A layer only
+ * shrinks when its measured block genuinely exceeds the stored box; supplied
+ * layout lines are reused rather than re-wrapped with a character heuristic.
+ */
 export function fittedFontSize(layer) {
   const requested = Math.max(8, Number(layer.fontSize) || 16)
   if (!layer.autoFit) return requested
 
-  let size = requested
-  const lineHeight = Math.max(1, Number(layer.lineHeight) || 1.2)
-  const spacing = Math.max(0, Number(layer.letterSpacing) || 0)
+  const width = Math.max(20, Number(layer.width) - 4)
+  const height = Math.max(1, Number(layer.height))
+  const hasDisplayLines =
+    Array.isArray(layer.displayLines) &&
+    layer.displayLines.length &&
+    layer.displayLines.every((line) => typeof line === 'string')
 
-  for (let attempt = 0; attempt < 18; attempt += 1) {
-    const usableWidth = Math.max(20, layer.width - spacing * 2)
-    const maxChars = Math.max(4, Math.floor(usableWidth / (size * 0.54)))
-    const lines = wrapLines(layer.text, maxChars)
-    const estimatedHeight = lines.length * size * lineHeight
-    if (estimatedHeight <= layer.height) return size
-    size = Math.max(8, size * 0.88)
+  let size = requested
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const style = normalizeStyle({ ...layer, fontSize: size })
+    const lines = hasDisplayLines
+      ? displayTextLines(layer)
+      : wrapText(layer.text || '', width, style, { allowWordBreaking: true })
+    const block = measureTextBlock(layer.text || '', width, style, { lines })
+    if (block.height <= height + 1 && block.maxLineWidth <= width + 1) {
+      return size
+    }
+    size = Math.max(8, size * 0.94)
+    if (size <= 8) break
   }
-  return size
+  return Math.max(8, Math.round(size * 100) / 100)
 }
 
 export function measureTextFit(layer) {
   const fontSize = fittedFontSize(layer)
-  const lineHeight = Math.max(1, Number(layer.lineHeight) || 1.2)
-  const spacing = Math.max(0, Number(layer.letterSpacing) || 0)
-  const usableWidth = Math.max(20, layer.width - spacing * 2)
-  const maxChars = Math.max(4, Math.floor(usableWidth / (fontSize * 0.54)))
-  const lines = wrapLines(layer.text, maxChars)
-  const estimatedHeight = lines.length * fontSize * lineHeight
+  const width = Math.max(20, Number(layer.width) - 4)
+  const style = normalizeStyle({ ...layer, fontSize })
+  const lines = measuredLines(layer, fontSize)
+  const block = measureTextBlock(layer.text || '', width, style, { lines })
 
   return {
     fontSize,
-    estimatedHeight,
+    requestedFontSize: Math.max(8, Number(layer.fontSize) || 16),
     lineCount: lines.length,
-    fits: estimatedHeight <= Math.max(1, layer.height) + 1,
+    lines,
+    maxLineWidth: block.maxLineWidth,
+    estimatedHeight: block.height,
+    fits:
+      block.height <= Math.max(1, Number(layer.height)) + 1 &&
+      block.maxLineWidth <= width + 1 &&
+      fontSize >= Math.max(8, Number(layer.fontSize) || 16) - 1,
+    autoShrunk: fontSize < Math.max(8, Number(layer.fontSize) || 16) - 1,
   }
 }

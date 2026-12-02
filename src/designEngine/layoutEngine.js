@@ -9,6 +9,7 @@ import {
   fitTextToBox,
   measureTextBlock,
   normalizeStyle,
+  visibleText,
 } from './textMeasurement.js'
 import { isProtectedLayer } from '../utils/aiDesignUtils.js'
 
@@ -49,20 +50,49 @@ function applyTextZone(layer, zone, options, warnings) {
     fontSize: allowTypography && zone.fontSize ? zone.fontSize : layer.fontSize,
   })
   const availableHeight = Math.max(80, Math.min(CANVAS.height - zone.y - 80, zone.height))
-  const fitted = fitTextToBox(
-    layer.text || '',
-    { width: zone.width, height: availableHeight },
-    baseStyle,
-    {
-      maxSize: baseStyle.fontSize,
-      // Keep the existing size when typography automation is off; only the
-      // box is allowed to grow in that case.
-      minSize: allowTypography ? Math.max(22, Math.round(baseStyle.fontSize * 0.55)) : baseStyle.fontSize,
-      step: allowTypography ? 2 : 1,
-    },
-  )
+  const suppliedLines =
+    Array.isArray(zone.lines) && zone.lines.length && zone.lines.every((line) => typeof line === 'string')
+      ? zone.lines
+      : null
+  const suppliedMeasurement = suppliedLines
+    ? measureTextBlock(layer.text || '', Math.max(20, zone.width - 4), baseStyle, { lines: suppliedLines })
+    : null
+  const suppliedFits =
+    suppliedMeasurement &&
+    suppliedMeasurement.height <= availableHeight - 4 &&
+    suppliedMeasurement.maxLineWidth <= zone.width - 4
+  let fitted
+  if (suppliedFits) {
+    // The composition already fitted these lines at this exact size. Reuse
+    // them so the stored font size, line breaks and rendered output agree.
+    const expected = visibleText(layer.text || '', baseStyle).replace(/\s+/g, ' ').trim()
+    const actual = suppliedLines.join(' ').replace(/\s+/g, ' ').trim()
+    fitted = {
+      ...suppliedMeasurement,
+      fontSize: baseStyle.fontSize,
+      fits: true,
+      overflow: false,
+      forcedWordBreaks: expected !== actual,
+    }
+  } else {
+    fitted = fitTextToBox(
+      layer.text || '',
+      { width: zone.width, height: availableHeight },
+      baseStyle,
+      {
+        maxSize: baseStyle.fontSize,
+        // Keep the existing size when typography automation is off; only the
+        // box is allowed to grow in that case.
+        minSize: allowTypography ? Math.max(22, Math.round(baseStyle.fontSize * 0.55)) : baseStyle.fontSize,
+        step: allowTypography ? 2 : 1,
+        balance: role === 'title',
+      },
+    )
+  }
 
-  if (!fitted.fits && role === 'title') {
+  if (fitted.forcedWordBreaks) {
+    warnings.push(`${layer.name || 'Text'} contains an unusually long word that was split to avoid clipping; the content was not truncated.`)
+  } else if (!fitted.fits && role === 'title') {
     warnings.push(`Heading may not fit its box at ${Math.round(baseStyle.fontSize)}px; the box was enlarged to its available space.`)
   } else if (!fitted.fits) {
     warnings.push(`${layer.name || 'Text'} may not fit its allocated space; no text was truncated.`)
@@ -80,7 +110,11 @@ function applyTextZone(layer, zone, options, warnings) {
     patch.textAlign = zone.textAlign
     if (role === 'title') {
       patch.fontWeight = Math.max(700, Number(layer.fontWeight) || 700)
-      if (Array.isArray(zone.lines) && zone.lines.length) patch.displayLines = [...zone.lines]
+    }
+    // The engine and renderer must share one set of lines. Using the fitted
+    // result here keeps the rendered size and stored geometry in agreement.
+    if (Array.isArray(fitted.lines) && fitted.lines.length) {
+      patch.displayLines = [...fitted.lines]
     }
   }
   return { ...layer, ...patch }

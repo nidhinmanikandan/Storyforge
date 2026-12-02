@@ -2,7 +2,7 @@
 // asset dimensions and available canvas space instead of selecting a fixed template.
 
 import { CANVAS, SAFE, SPACING, TYPE_SCALE, HERO, clamp } from './designTokens.js'
-import { fitTextToBox } from './textMeasurement.js'
+import { fitTextToBox, measureTextBlock, normalizeStyle } from './textMeasurement.js'
 import {
   asymmetricalGrid,
   centeredStack,
@@ -89,6 +89,270 @@ function bodyBox(text, x, y, width, maxHeight, style, align = 'left') {
     textAlign: align,
     lines: fitted.lines,
   }
+}
+
+const MIN_BODY_SIZE = 24
+const MIN_HERO_HEIGHT = 240
+const STACK_GAP = SPACING[4]
+
+function measuredText(text, width, style, { balance = false } = {}) {
+  const normalized = normalizeStyle(style)
+  const block = measureTextBlock(text, Math.max(40, width - 4), normalized, {
+    balance,
+    allowWordBreaking: false,
+  })
+  return {
+    ...block,
+    height: Math.ceil(block.height),
+    regionHeight: Math.ceil(block.height) + 8,
+    width,
+    textAlign: style.textAlign,
+  }
+}
+
+/**
+ * Fit a headline and supporting copy together into one measured text area.
+ * The headline is prioritised (largest first) but the supporting copy must fit
+ * at a readable minimum before a candidate is accepted. Geometry is therefore
+ * derived from the actual content instead of two independent height guesses.
+ */
+function fitTextPair({
+  title,
+  description,
+  titleWidth,
+  bodyWidth,
+  height,
+  style,
+  titleMax,
+  titleMin,
+  titleAlign = 'left',
+  bodyAlign = 'left',
+  gap = STACK_GAP,
+}) {
+  const bodyMax = TYPE_SCALE.bodyMax
+  const available = Math.max(80, Number(height) || 80)
+  const titleCeiling = Math.max(titleMin, Math.min(TYPE_SCALE.displayMax, Math.round(titleMax)))
+  const headlineStyle = normalizeStyle({ ...style, fontSize: titleCeiling, textAlign: titleAlign })
+  const lineHeight = headlineStyle.lineHeight
+
+  for (let size = titleCeiling; size >= titleMin; size -= 2) {
+    const titleMeasure = measuredText(title, titleWidth, { ...style, fontSize: size, textAlign: titleAlign }, { balance: true })
+    if (titleMeasure.maxLineWidth > titleWidth + 4) continue
+    const titleHeight = titleMeasure.regionHeight
+    const bodyAvailable = available - titleHeight - gap
+    if (description) {
+      if (bodyAvailable < MIN_BODY_SIZE * lineHeight + 4) continue
+      const bodyFit = fitTextToBox(
+        description,
+        { width: bodyWidth, height: bodyAvailable },
+        { ...style, fontSize: bodyMax, textAlign: bodyAlign },
+        { maxSize: bodyMax, minSize: MIN_BODY_SIZE, step: 2 },
+      )
+      if (!bodyFit.fits) continue
+      return {
+        fits: true,
+        title: { ...titleMeasure, fontSize: size, textAlign: titleAlign, fits: true },
+        body: { ...bodyFit, height: Math.ceil(bodyFit.height) + 8, textAlign: bodyAlign, fits: true },
+      }
+    }
+    return {
+      fits: true,
+      title: { ...titleMeasure, fontSize: size, textAlign: titleAlign, fits: true },
+      body: null,
+    }
+  }
+
+  // No ordinary word-boundary fit exists. As a last resort an exceptionally
+  // long token may be split, but the whole string is preserved and the region
+  // is expanded to the measured line count instead of silently clipping.
+  const reservedBody = description ? MIN_BODY_SIZE * lineHeight + gap : 0
+  const titleFit = fitTextToBox(
+    title,
+    { width: titleWidth, height: Math.max(80, available - reservedBody) },
+    { ...style, fontSize: titleCeiling, textAlign: titleAlign },
+    { maxSize: titleCeiling, minSize: titleMin, step: 2, balance: true },
+  )
+  const titleHeight = Math.ceil(titleFit.height) + 8
+  let bodyFit = null
+  if (description) {
+    bodyFit = fitTextToBox(
+      description,
+      { width: bodyWidth, height: Math.max(80, available - titleHeight - gap) },
+      { ...style, fontSize: bodyMax, textAlign: bodyAlign },
+      { maxSize: bodyMax, minSize: MIN_BODY_SIZE, step: 2 },
+    )
+  }
+  const bodyHeight = bodyFit ? Math.ceil(bodyFit.height) + 8 : 0
+  return {
+    fits: titleFit.fits !== false && (!bodyFit || bodyFit.fits !== false) && titleHeight + gap + bodyHeight <= available + 2,
+    title: {
+      ...titleFit,
+      fontSize: Math.round(titleFit.fontSize),
+      regionHeight: titleHeight,
+      height: titleHeight,
+      textAlign: titleAlign,
+    },
+    body: bodyFit
+      ? { ...bodyFit, height: bodyHeight, textAlign: bodyAlign }
+      : null,
+  }
+}
+
+function verticalOverlap(first, second) {
+  return Math.min(first.y + first.height, second.y + second.height) - Math.max(first.y, second.y)
+}
+
+function horizontalOverlap(first, second) {
+  return Math.min(first.x + first.width, second.x + second.width) - Math.max(first.x, second.x)
+}
+
+function sharesColumn(first, second) {
+  if (!first || !second) return false
+  const overlap = horizontalOverlap(first, second)
+  return overlap > Math.min(first.width, second.width) * 0.45
+}
+
+function zoneTextFits(zone, text, style, role) {
+  if (!zone) return true
+  const measured = measuredText(text, zone.width, {
+    ...style,
+    fontSize: zone.fontSize,
+    textAlign: zone.textAlign,
+  }, { balance: role === 'title' })
+  return (
+    zone.fits !== false &&
+    measured.height <= zone.height + 4 &&
+    measured.maxLineWidth <= zone.width + 4 &&
+    zone.y + zone.height <= SAFE.bottom + 2
+  )
+}
+
+/**
+ * Reflow a single-column stack only when its measured content genuinely does
+ * not fit. Valid compositions are returned untouched, preserving their
+ * intentional negative space and existing layout identity.
+ */
+function rebalanceVerticalSpec(spec, content, style) {
+  const zones = spec?.zones
+  if (!zones?.headline || !zones?.body || !zones?.hero) return spec
+  const entries = [
+    { role: 'headline', zone: zones.headline, text: content.title },
+    { role: 'body', zone: zones.body, text: content.description },
+    { role: 'hero', zone: zones.hero, text: '' },
+  ].sort((a, b) => a.zone.y - b.zone.y)
+
+  for (let index = 0; index < entries.length - 1; index += 1) {
+    if (!sharesColumn(entries[index].zone, entries[index + 1].zone)) return spec
+  }
+
+  const invalid = entries.some(({ role, zone, text }) => {
+    if (role === 'hero') return false
+    return !zoneTextFits(zone, text, style, role === 'headline' ? 'title' : 'description')
+  })
+  const overlap = entries.some(({ zone }, index) =>
+    entries.slice(index + 1).some(({ zone: other }) => {
+      if (!sharesColumn(zone, other)) return false
+      const gap = verticalOverlap(zone, other)
+      return gap > -STACK_GAP
+    }),
+  )
+  const outside = entries.some(({ zone }) => zone.y + zone.height > SAFE.bottom + 2)
+  if (!invalid && !overlap && !outside) return spec
+
+  const availableTop = Math.max(SAFE.top, Math.min(...entries.map(({ zone }) => zone.y)))
+  const availableHeight = SAFE.bottom - availableTop
+  const headlineEntry = entries.find(({ role }) => role === 'headline')
+  const bodyEntry = entries.find(({ role }) => role === 'body')
+  const heroEntry = entries.find(({ role }) => role === 'hero')
+  const pairHeightBudget = availableHeight - MIN_HERO_HEIGHT - STACK_GAP * 2
+  const fitPair = (height) =>
+    fitTextPair({
+      title: content.title,
+      description: content.description,
+      titleWidth: headlineEntry.zone.width,
+      bodyWidth: bodyEntry.zone.width,
+      height,
+      style,
+      titleMax: headlineEntry.zone.fontSize,
+      titleMin: Math.min(TYPE_SCALE.displayMin, headlineEntry.zone.fontSize),
+      titleAlign: headlineEntry.zone.textAlign,
+      bodyAlign: bodyEntry.zone.textAlign,
+    })
+
+  let pair = null
+  let heroHeight = 0
+  if (entries[0].role === 'hero') {
+    const heroCeiling = Math.max(MIN_HERO_HEIGHT, availableHeight - STACK_GAP * 2 - 160)
+    const ceiling = Math.min(heroEntry.zone.height, heroCeiling)
+    const candidates = [ceiling, ceiling * 0.82, ceiling * 0.66, ceiling * 0.5, MIN_HERO_HEIGHT]
+      .map((value) => Math.round(clamp(value, MIN_HERO_HEIGHT, ceiling)))
+      .filter((value, index, list) => list.indexOf(value) === index)
+    for (const candidate of candidates) {
+      const textBudget = availableHeight - candidate - STACK_GAP * 2
+      const attempt = fitPair(textBudget)
+      if (attempt.fits) {
+        pair = attempt
+        heroHeight = candidate
+        break
+      }
+      if (!pair || attempt.title.fontSize > pair.title.fontSize) {
+        pair = attempt
+        heroHeight = candidate
+      }
+    }
+  } else {
+    pair = fitPair(pairHeightBudget)
+    const textHeight = (pair.title?.regionHeight || 0) + (pair.body?.height || 0) + STACK_GAP
+    const remaining = availableHeight - textHeight - STACK_GAP * 2
+    heroHeight = Math.round(clamp(remaining, MIN_HERO_HEIGHT, heroEntry.zone.height))
+  }
+  if (!pair) return spec
+
+  const next = {
+    ...spec,
+    zones: { ...zones },
+  }
+  let cursor = availableTop
+  entries.forEach(({ role, zone }, index) => {
+    if (role === 'hero') {
+      const box = heroBox(
+        zone.aspectRatio || 1,
+        zone.width,
+        heroHeight,
+        Math.round(SAFE_WIDTH * HERO.minRatio),
+      )
+      const center = zone.x + zone.width / 2
+      next.zones[role] = {
+        ...zone,
+        x: Math.round(clamp(center - box.width / 2, SAFE.left, SAFE.right - box.width)),
+        y: Math.round(cursor),
+        width: box.width,
+        height: box.height,
+      }
+      cursor += box.height
+    } else {
+      const fitted = role === 'headline' ? pair.title : pair.body
+      if (!fitted) return
+      next.zones[role] = {
+        ...zone,
+        y: Math.round(cursor),
+        height: Math.round(role === 'headline' ? fitted.regionHeight : fitted.height),
+        fontSize: fitted.fontSize,
+        lineCount: fitted.lineCount,
+        fits: fitted.fits !== false,
+        lines: fitted.lines,
+        textAlign: role === 'headline' ? pair.title.textAlign : pair.body.textAlign,
+      }
+      cursor += next.zones[role].height
+    }
+    if (index < entries.length - 1) cursor += STACK_GAP
+  })
+  next.typeScale = {
+    ...spec.typeScale,
+    headline: next.zones.headline.fontSize,
+    body: next.zones.body.fontSize,
+  }
+  return next
 }
 
 function baseZones(content, style) {
@@ -211,7 +475,7 @@ function imageDominant(content, heroInput, style, _options) {
   }
 }
 
-function minimalEditorial(content, heroInput, style, _options) {
+function minimalEditorial(content, heroInput, style, options) {
   const zones = baseZones(content, style)
   zones.headline = headline(
     content.title,
@@ -258,13 +522,17 @@ function minimalEditorial(content, heroInput, style, _options) {
         width: SAFE_WIDTH,
         height: 3,
       },
-      {
-        kind: 'geometric-arc',
-        x: zones.hero.x - 60,
-        y: zones.hero.y - 60,
-        width: zones.hero.width + 120,
-        height: zones.hero.height + 120,
-      },
+      // Minimal styling stays restrained; the framing arc is only used when an
+      // editorial treatment explicitly calls for it.
+      ...(options.styleId === 'minimal'
+        ? []
+        : [{
+            kind: 'geometric-arc',
+            x: zones.hero.x - 60,
+            y: zones.hero.y - 60,
+            width: zones.hero.width + 120,
+            height: zones.hero.height + 120,
+          }]),
     ],
     typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
   }
@@ -522,12 +790,16 @@ function splitComposition(content, heroInput, style, options) {
     roles: ['hero', 'text'],
   })
   const zones = baseZones(content, style)
+  // Labels occupy the top safe area; the hero starts below them so the two
+  // regions never share foreground space.
+  const labelBottom = SAFE.top + zones.category.height + SPACING[3]
+  const heroTop = Math.max(rows[0].y + shift, labelBottom)
   const box = heroRegion({
     aspectRatio: heroInput.aspectRatio,
     maxWidth: rows[0].width,
-    maxHeight: rows[0].height,
+    maxHeight: Math.max(160, rows[0].y + rows[0].height - heroTop),
     x: SAFE.left,
-    y: rows[0].y + shift,
+    y: heroTop,
     align: 'center',
   })
   zones.hero = { x: box.x, y: box.y, width: box.width, height: box.height, aspectRatio: heroInput.aspectRatio }
@@ -623,7 +895,9 @@ export function buildLayoutSpec({ compositionId, content = {}, hero = {}, style 
       styleId: options.styleId || 'auto',
     },
   )
-  return finalSpec(spec, style, options)
+  // Only a genuinely invalid single-column stack is re-flowed. Compositions
+  // that already fit keep their original spacing and negative space.
+  return finalSpec(rebalanceVerticalSpec(spec, safeContent, style), style, options)
 }
 
 export { parseAspectRatio, heroBox }

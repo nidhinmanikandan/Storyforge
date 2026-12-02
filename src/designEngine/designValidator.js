@@ -1,13 +1,13 @@
 // Deterministic validation pass. Hard failures outrank aesthetic scores.
 
-import { getContentRole } from '../data/contentRoles.js'
 import { LAYER_ROLES } from '../data/defaultLayers.js'
 import { CANVAS, SAFE, blendHex, contrastRatio } from './designTokens.js'
-import { displayTextLines, measureTextBlock, normalizeStyle } from './textMeasurement.js'
+import { normalizeStyle } from './textMeasurement.js'
 import { validatePatternParams } from './proceduralGraphics.js'
 import { isProtectedLayer } from '../utils/aiDesignUtils.js'
 import { findHeroLayer, findAssetForLayer } from './assetStyling.js'
 import { getCuratedMetadata } from '../data/curatedAssetMetadata.js'
+import { analyzeLayout } from './layoutConstraints.js'
 
 const TYPOGRAPHY_PROPERTIES = [
   'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'textAlign', 'textTransform',
@@ -76,12 +76,6 @@ export function validateDesign({ design, baseDesign, settings = {}, assets = [],
         letterSpacing: layer.letterSpacing,
         textTransform: layer.textTransform,
       })
-      const measured = measureTextBlock(layer.text || '', Math.max(20, Number(layer.width) - 4), style, {
-        lines: displayTextLines(layer),
-      })
-      if (measured.height > Number(layer.height) + 6) {
-        warnings.push(`${layerLabel(layer)} may overflow its box; no text was truncated.`)
-      }
       if (background) {
         const effectiveColor = blendHex(layer.color, background, layer.opacity ?? 1)
         const ratio = contrastRatio(effectiveColor, background)
@@ -130,25 +124,27 @@ export function validateDesign({ design, baseDesign, settings = {}, assets = [],
     }
   })
 
-  // Unwanted text collisions. Decorative shapes and backgrounds behind the
-  // illustration are intentional and are not reported here.
-  const textLayers = layers.filter((layer) => layer?.type === 'text' && layer.visible)
-  const focalLayers = layers.filter(
+  // Hard layout integrity is checked against measured text lines and the
+  // artwork's actual visual bounds (including transforms and letterboxing).
+  // Decorative/background layering is intentionally excluded inside the
+  // analyser; locked or manual layers are reported as warnings because the
+  // engine must not move them.
+  const layout = analyzeLayout({ design, assets, canvas })
+  layout.hardIssues.forEach((issue) => {
+    if (issue.editable) {
+      errors.push(issue.message)
+    } else {
+      warnings.push(`${issue.message} The affected layer is locked, manual or protected and was not modified.`)
+    }
+  })
+  layout.softIssues.forEach((issue) => {
+    warnings.push(issue.message)
+  })
+
+  const textLayers = layout.textLayers || layers.filter((layer) => layer?.type === 'text' && layer.visible)
+  const focalLayers = layout.heroLayers || layers.filter(
     (layer) => layer?.role === LAYER_ROLES.ILLUSTRATION && (layer.type === 'image' || layer.type === 'svg'),
   )
-  textLayers.forEach((text, index) => {
-    textLayers.slice(index + 1).forEach((other) => {
-      if (getContentRole(text) === 'static' && getContentRole(other) === 'static') return
-      if (overlapRatio(text, other) > 0.25) {
-        warnings.push(`${layerLabel(text)} overlaps ${layerLabel(other)}.`)
-      }
-    })
-    focalLayers.forEach((hero) => {
-      if (overlapRatio(text, hero) > 0.2) {
-        warnings.push(`${layerLabel(text)} overlaps the hero illustration.`)
-      }
-    })
-  })
 
   const hero = findHeroLayer(design)
   if (hero) {

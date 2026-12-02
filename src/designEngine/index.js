@@ -23,6 +23,7 @@ import {
 } from './assetStyling.js'
 import { applyDecorations, describeDecorations } from './decorationEngine.js'
 import { applyProceduralPalette, describeProceduralGraphics } from './proceduralGraphics.js'
+import { repairLayout } from './layoutRepair.js'
 import { validateDesign } from './designValidator.js'
 import { scoreDesign } from './designScoring.js'
 
@@ -179,6 +180,20 @@ export function applyIntelligentDesign({
   warnings.push(...decorationWarnings)
   if (options.selectPalette) next = applyProceduralPalette({ design: next, settings: options, roles })
 
+  // Bounded local repair runs only when measured hard constraints fail and
+  // only touches editable layers. Valid compositions pass through untouched.
+  const repairWarnings = []
+  const repair = repairLayout({
+    design: next,
+    settings: options,
+    assets,
+    canvas,
+    warnings: repairWarnings,
+  })
+  next = repair.design
+  warnings.push(...repairWarnings)
+  if (repair.repaired) summary.repair = { attempts: repair.attempts, applied: true }
+
   const validation = validateDesign({ design: next, baseDesign: staged.design, settings: options, assets, canvas })
   warnings.push(...validation.warnings)
   const score = scoreDesign({
@@ -215,13 +230,22 @@ export function applyIntelligentDesign({
       }
     }
     warnings.push('The generated design failed validation, so the original document was kept unchanged.')
+    const originalValidation = validateDesign({
+      design,
+      baseDesign: design,
+      settings: options,
+      assets,
+      canvas,
+    })
+    summary.validationWarnings = originalValidation.warnings
+    summary.qualityScore = scoreDesign({ design, assets, validation: originalValidation }).overall
     return {
       design,
       assetsToAdd: staged.assetsToAdd,
       summary,
       warnings,
-      validation,
-      score: 0,
+      validation: originalValidation,
+      score: summary.qualityScore,
       composition: null,
       appliedDecisions: summary,
     }

@@ -1,0 +1,71 @@
+{
+  "note": "Browser-rendered audit for Phase 6B.1 fixtures A-E. Measurements use real browser Canvas metrics and the same text CSS as CanvasLayer. 'inkClipping' is based on canvas actualBoundingBox ascent/descent, not Range client rects.",
+  "fixtures": [
+    {
+      "id": "A",
+      "name": "ozone",
+      "composition": "image-dominant",
+      "titleLines": ["Protecting", "Our", "Atmosphere"],
+      "bodyLineCount": 5,
+      "validationErrors": [],
+      "hardIssues": [],
+      "inkClipping": false,
+      "textImageOverlaps": [],
+      "textTextOverlaps": []
+    },
+    {
+      "id": "B",
+      "name": "facts",
+      "composition": "image-dominant",
+      "titleLines": ["Fascinating", "Facts"],
+      "bodyLineCount": 4,
+      "validationErrors": [],
+      "hardIssues": [],
+      "inkClipping": false,
+      "textImageOverlaps": [],
+      "textTextOverlaps": []
+    },
+    {
+      "id": "C",
+      "name": "focus",
+      "composition": "image-dominant",
+      "titleLines": ["Fuel Your", "Focus"],
+      "bodyLineCount": 3,
+      "validationErrors": [],
+      "hardIssues": [],
+      "inkClipping": false,
+      "textImageOverlaps": [],
+      "textTextOverlaps": []
+    },
+    {
+      "id": "D",
+      "name": "machine-learning",
+      "composition": "technical",
+      "titleLines": ["Machine", "Learning"],
+      "bodyLineCount": 4,
+      "validationErrors": [],
+      "hardIssues": [],
+      "inkClipping": false,
+      "textImageOverlaps": [],
+      "textTextOverlaps": []
+    },
+    {
+      "id": "E",
+      "name": "long-word",
+      "composition": "bold-typography",
+      "titleLines": [
+        "Supercalifragilisticex",
+        "pialidociousandthen",
+        "somemoreletterstofo",
+        "rceanunusuallylongu",
+        "nbreakableword"
+      ],
+      "bodyLineCount": 2,
+      "validationErrors": [],
+      "hardIssues": [],
+      "inkClipping": false,
+      "textImageOverlaps": [],
+      "textTextOverlaps": []
+    }
+  ]
+}

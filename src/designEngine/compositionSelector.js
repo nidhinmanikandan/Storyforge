@@ -158,7 +158,17 @@ export function buildCandidates(context) {
         topic: context.topic,
       },
       hero: { aspectRatio: context.aspectRatio },
-      style: { ...(context.textStyle || {}), styleId: context.style },
+      // Measure with the staged layer's real font properties, not defaults.
+      // The layout engine later uses the same family, weight and line-height.
+      style: {
+        fontFamily: context.fontFamily,
+        fontWeight: context.fontWeight,
+        lineHeight: context.lineHeight,
+        letterSpacing: context.letterSpacing,
+        textTransform: context.textTransform,
+        ...(context.textStyle || {}),
+        styleId: context.style,
+      },
       options: {
         emphasis: context.emphasis,
         alignmentHint: context.alignmentHint,

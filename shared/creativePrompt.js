@@ -288,7 +288,15 @@ function isValidTopic(value, prompt) {
   const topic = cleanBriefText(value, 80)
   if (!topic || topic.length > 80) return false
   if (/\b(?:https?|www\.|javascript|data:|file:)\b/i.test(topic)) return false
-  if (prompt && topic.toLowerCase() === cleanMultilineText(prompt, 500).replace(/\s+/g, ' ').toLowerCase()) {
+  // A short prompt can itself be the genuine subject (for example
+  // "Artificial intelligence"). Only reject an exact prompt copy when the
+  // prompt is a multi-line brief or clearly contains design instructions; the
+  // instruction-word and length checks below still protect those cases.
+  const promptCopy = Boolean(
+    prompt &&
+      topic.toLowerCase() === cleanMultilineText(prompt, 500).replace(/\s+/g, ' ').toLowerCase(),
+  )
+  if (promptCopy && (/\n/.test(String(prompt)) || INSTRUCTION_WORDS.test(prompt))) {
     return false
   }
   const words = topic.split(/\s+/).filter(Boolean)
