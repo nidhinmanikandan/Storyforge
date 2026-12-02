@@ -1,5 +1,5 @@
 const DEFAULT_GRAPH_VERSION = 'v23.0'
-const REQUIRED_PERMISSIONS = ['instagram_business_basic', 'instagram_business_content_publish']
+const REQUIRED_PERMISSIONS = ['instagram_basic', 'instagram_content_publish']
 
 export class InstagramApiError extends Error {
   constructor(message, code = 'INSTAGRAM_API_ERROR', status = 502) {
@@ -93,7 +93,7 @@ export async function verifyInstagramAccount({ fetchImpl = fetch, env = process.
   const missing = REQUIRED_PERMISSIONS.filter((permission) => !granted.has(permission))
   if (missing.length) {
     throw new InstagramApiError(
-      `Instagram publishing permissions are missing: ${missing.join(', ')}. Re-authorize the test account with Unified Login.`,
+      `The system-user token is missing required Instagram API permissions: ${missing.join(', ')}. Grant these permissions to the system user in Meta Business Settings.`,
       'INSTAGRAM_PERMISSION_MISSING',
       503,
     )

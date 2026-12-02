@@ -192,7 +192,7 @@ test('idempotency reuses confirmed results and blocks another publish after an u
   assert.equal(uncertainPublishes, 1)
 })
 
-test('connection verification uses graph.facebook.com and requires Unified Login publish permissions', async () => {
+test('connection verification uses Facebook Graph API and requires Unified Login system-user permissions', async () => {
   const requests = []
   const result = await verifyInstagramAccount({
     env: {
@@ -205,8 +205,8 @@ test('connection verification uses graph.facebook.com and requires Unified Login
       const body = String(url).includes('/me/permissions')
         ? {
             data: [
-              { permission: 'instagram_business_basic', status: 'granted' },
-              { permission: 'instagram_business_content_publish', status: 'granted' },
+              { permission: 'instagram_basic', status: 'granted' },
+              { permission: 'instagram_content_publish', status: 'granted' },
             ],
           }
         : { id: '12345', username: 'test-account' }
@@ -219,6 +219,35 @@ test('connection verification uses graph.facebook.com and requires Unified Login
   assert.ok(requests.every(({ url }) => url.startsWith('https://graph.facebook.com/v23.0/')))
   assert.ok(requests.every(({ url }) => !url.includes('never-log-this')))
   assert.ok(requests.every(({ options }) => options.headers.Authorization === 'Bearer never-log-this'))
+  assert.ok(requests.every(({ options }) => !options.method || options.method === 'GET'))
+  assert.match(requests[0].url, /12345\?fields=id,username$/)
+  assert.match(requests[1].url, /\/me\/permissions$/)
+})
+
+test('connection verification reports missing system-user permissions using Unified Login scope names', async () => {
+  await assert.rejects(
+    verifyInstagramAccount({
+      env: {
+        INSTAGRAM_USER_ID: '12345',
+        INSTAGRAM_ACCESS_TOKEN: 'never-log-this',
+        INSTAGRAM_GRAPH_API_VERSION: 'v23.0',
+      },
+      fetchImpl: async (url) =>
+        new Response(
+          JSON.stringify(
+            String(url).includes('/me/permissions')
+              ? { data: [{ permission: 'instagram_basic', status: 'granted' }] }
+              : { id: '12345', username: 'test-account' },
+          ),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+    }),
+    {
+      code: 'INSTAGRAM_PERMISSION_MISSING',
+      message:
+        'The system-user token is missing required Instagram API permissions: instagram_content_publish. Grant these permissions to the system user in Meta Business Settings.',
+    },
+  )
 })
 
 test('publish endpoint rejects remote origins and accepts only valid local JPEGs', async () => {
