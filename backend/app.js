@@ -4,6 +4,8 @@ import {
   generateDesignPlan as defaultGenerateDesignPlan,
   generateStoryContent as defaultGenerateStoryContent,
 } from './services/gemini.js'
+import { publishInstagramStory as defaultPublishInstagramStory } from './services/instagramPublishing.js'
+import { MAX_IMAGE_BYTES, validateStoryJpeg } from './services/storyImage.js'
 
 const isDev = process.env.NODE_ENV !== 'production'
 function devLog(label, details) {
@@ -35,6 +37,7 @@ function requestSignal(res) {
 export function createApp({
   generateDesignPlan = defaultGenerateDesignPlan,
   generateStoryContent = defaultGenerateStoryContent,
+  publishInstagramStory = defaultPublishInstagramStory,
 } = {}) {
   const app = express()
 
@@ -109,9 +112,71 @@ export function createApp({
     }
   })
 
+  app.post(
+    '/api/instagram/publish-story',
+    (req, res, next) => {
+      const allowedOrigins = new Set([
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        process.env.STORY_STUDIO_ORIGIN,
+      ].filter(Boolean))
+      const origin = req.get('origin')
+
+      if (!origin || !allowedOrigins.has(origin)) {
+        return res.status(403).json({
+          error: 'Instagram publishing is available only from the local StoryStudio app.',
+          code: 'PUBLISH_ORIGIN_NOT_ALLOWED',
+        })
+      }
+      if (!['localhost', '127.0.0.1', '::1'].includes(req.hostname)) {
+        return res.status(403).json({
+          error: 'Instagram publishing is restricted to the local backend.',
+          code: 'PUBLISH_HOST_NOT_ALLOWED',
+        })
+      }
+      if (req.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'image/jpeg') {
+        return res.status(415).json({
+          error: 'Upload the exported poster as a JPEG image.',
+          code: 'INVALID_IMAGE_TYPE',
+        })
+      }
+      if (!req.get('idempotency-key')) {
+        return res.status(400).json({
+          error: 'A unique publish request key is required.',
+          code: 'MISSING_PUBLISH_REQUEST_KEY',
+        })
+      }
+      return next()
+    },
+    express.raw({ type: 'image/jpeg', limit: MAX_IMAGE_BYTES }),
+    async (req, res) => {
+      try {
+        validateStoryJpeg(req.body)
+        const { mediaId } = await publishInstagramStory(req.body, {
+          idempotencyKey: req.get('idempotency-key'),
+        })
+        return res.status(200).json({ success: true, mediaId })
+      } catch (error) {
+        const status =
+          Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502
+        const knownError = typeof error?.code === 'string' && typeof error?.message === 'string'
+        return res.status(status).json({
+          error: knownError ? error.message : 'Instagram Story publishing failed. Please try again later.',
+          code: knownError ? error.code : 'INSTAGRAM_PUBLISH_FAILED',
+        })
+      }
+    },
+  )
+
   app.use((error, _req, res, _next) => {
     if (error instanceof SyntaxError && 'body' in error) {
       return res.status(400).json({ error: 'Invalid JSON body.', code: 'INVALID_JSON' })
+    }
+    if (error?.type === 'entity.too.large') {
+      return res.status(413).json({
+        error: 'The poster JPEG must be no larger than 15 MB.',
+        code: 'IMAGE_TOO_LARGE',
+      })
     }
     console.error('Server error:', error.message)
     return res

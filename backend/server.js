@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { createApp } from './app.js'
+import { shutdownInstagramPublishing } from './services/instagramPublishing.js'
 
 const app = createApp()
 
@@ -21,3 +22,15 @@ server.on('error', (error) => {
   }
   process.exitCode = 1
 })
+
+let isShuttingDown = false
+async function shutdown() {
+  if (isShuttingDown) return
+  isShuttingDown = true
+  server.close()
+  server.closeAllConnections?.()
+  await shutdownInstagramPublishing()
+}
+
+process.once('SIGINT', () => void shutdown())
+process.once('SIGTERM', () => void shutdown())

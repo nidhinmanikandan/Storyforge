@@ -8,22 +8,33 @@ import {
   POSTER_WIDTH,
 } from '../utils/posterExport'
 
+async function createPublishRequestKey(blob) {
+  const digest = new Uint8Array(await window.crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
+  const bytes = Array.from(digest.slice(0, 16))
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = bytes.map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 export default function ExportDialog({ design, onClose }) {
   const previewRef = useRef(null)
-  const [isDownloading, setIsDownloading] = useState(false)
+  const [action, setAction] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const isBusy = action !== ''
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && !isDownloading) onClose?.()
+      if (event.key === 'Escape' && !isBusy) onClose?.()
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isDownloading, onClose])
+  }, [isBusy, onClose])
 
   const handleDownload = async () => {
-    if (isDownloading) return
+    if (isBusy) return
 
     const svg = previewRef.current?.querySelector('svg')
     if (!svg) {
@@ -31,8 +42,9 @@ export default function ExportDialog({ design, onClose }) {
       return
     }
 
-    setIsDownloading(true)
+    setAction('downloading')
     setError('')
+    setSuccess('')
 
     try {
       const blob = await createPosterJpeg(svg)
@@ -40,7 +52,53 @@ export default function ExportDialog({ design, onClose }) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Export failed. Please try again.')
     } finally {
-      setIsDownloading(false)
+      setAction('')
+    }
+  }
+
+  const handlePublish = async () => {
+    if (isBusy) return
+
+    const svg = previewRef.current?.querySelector('svg')
+    if (!svg) {
+      setError('The poster preview is not ready yet.')
+      return
+    }
+
+    setAction('publishing')
+    setError('')
+    setSuccess('')
+
+    try {
+      const blob = await createPosterJpeg(svg)
+      const idempotencyKey = await createPublishRequestKey(blob)
+      const response = await fetch('http://localhost:5000/api/instagram/publish-story', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: blob,
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || result.success !== true || !result.mediaId) {
+        throw new Error(
+          typeof result.error === 'string'
+            ? result.error
+            : 'Instagram Story publishing failed. Please try again later.',
+        )
+      }
+      setSuccess('Story published successfully')
+    } catch (cause) {
+      setError(
+        cause instanceof TypeError
+          ? 'Could not reach the local backend. Make sure StoryStudio is running and try again.'
+          : cause instanceof Error
+            ? cause.message
+            : 'Instagram Story publishing failed. Please try again.',
+      )
+    } finally {
+      setAction('')
     }
   }
 
@@ -48,7 +106,7 @@ export default function ExportDialog({ design, onClose }) {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
       onClick={() => {
-        if (!isDownloading) onClose?.()
+        if (!isBusy) onClose?.()
       }}
     >
       <div
@@ -63,7 +121,7 @@ export default function ExportDialog({ design, onClose }) {
           <button
             type="button"
             aria-label="Close export"
-            disabled={isDownloading}
+            disabled={isBusy}
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-card text-muted transition-colors hover:text-ink disabled:opacity-50"
           >
@@ -91,32 +149,39 @@ export default function ExportDialog({ design, onClose }) {
             {error}
           </p>
         )}
+        {success && (
+          <p role="status" className="mt-3 text-[11px] text-accent">
+            {success}
+          </p>
+        )}
 
         <div className="mt-4 flex flex-col gap-2">
           <button
             type="button"
             onClick={handleDownload}
-            disabled={isDownloading}
+            disabled={isBusy}
             className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-black transition-[filter] hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
           >
-            {isDownloading ? (
+            {action === 'downloading' ? (
               <LoaderCircle size={15} className="animate-spin" strokeWidth={2} />
             ) : (
               <Download size={15} strokeWidth={2} />
             )}
-            {isDownloading ? 'Exporting…' : 'Download Image'}
+            {action === 'downloading' ? 'Exporting…' : 'Download Image'}
           </button>
 
           <button
             type="button"
-            disabled
-            className="flex h-10 w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 text-[12px] text-faint opacity-70"
+            onClick={handlePublish}
+            disabled={isBusy}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 text-[12px] text-ink transition-colors hover:border-accent disabled:cursor-wait disabled:opacity-60"
           >
-            <Camera size={15} strokeWidth={1.8} />
-            Post to Instagram Story
-            <span className="rounded border border-line px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-muted">
-              Coming Soon
-            </span>
+            {action === 'publishing' ? (
+              <LoaderCircle size={15} className="animate-spin" strokeWidth={2} />
+            ) : (
+              <Camera size={15} strokeWidth={1.8} />
+            )}
+            {action === 'publishing' ? 'Publishing Story…' : 'Post to Instagram Story'}
           </button>
         </div>
 
@@ -124,7 +189,7 @@ export default function ExportDialog({ design, onClose }) {
           <button
             type="button"
             onClick={onClose}
-            disabled={isDownloading}
+            disabled={isBusy}
             className="h-9 rounded-lg border border-line bg-card px-4 text-[11px] text-muted transition-colors hover:text-ink disabled:opacity-50"
           >
             Close
