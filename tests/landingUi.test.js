@@ -20,9 +20,11 @@ test('landing gallery has ten varied, 9:16 StoryStudio designs without changing 
 
 test('landing animations honor reduced motion and the editor showcase uses existing UI components', () => {
   const landingCss = readFileSync(new URL('../src/pages/landing/landing.css', import.meta.url), 'utf8')
+  const gallery = readFileSync(new URL('../src/pages/landing/TemplateGallery.jsx', import.meta.url), 'utf8')
   const showcase = readFileSync(new URL('../src/pages/landing/EditorShowcase.jsx', import.meta.url), 'utf8')
 
   assert.match(landingCss, /prefers-reduced-motion: reduce/)
+  assert.match(gallery, /start: 'top bottom'/)
   assert.match(showcase, /from '\.\.\/\.\.\/components\/TopNavbar'/)
   assert.match(showcase, /from '\.\.\/\.\.\/components\/TopicPanel'/)
   assert.match(showcase, /from '\.\.\/\.\.\/components\/PropertiesPanel'/)

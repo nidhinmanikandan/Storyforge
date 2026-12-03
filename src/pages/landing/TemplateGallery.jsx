@@ -27,7 +27,7 @@ export default function TemplateGallery() {
         scrollTrigger: {
           id: 'story-template-gallery',
           trigger: section,
-          start: 'top top',
+          start: 'top bottom',
           end: 'bottom top',
           scrub: 0.8,
           invalidateOnRefresh: true,
@@ -77,7 +77,7 @@ export default function TemplateGallery() {
     if (window.matchMedia('(min-width: 800px) and (prefers-reduced-motion: no-preference)').matches) {
       const trigger = ScrollTrigger.getById('story-template-gallery')
       if (!trigger) return
-      const amount = Math.max(180, (trigger.end - trigger.start) * 0.28)
+      const amount = Math.max(180, section.clientHeight * 0.28)
       trigger.scroll(trigger.scroll() + direction * amount)
       ScrollTrigger.update()
       return
