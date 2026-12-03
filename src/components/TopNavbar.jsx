@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
   Download,
@@ -7,6 +7,7 @@ import {
   LogOut,
   RefreshCw,
   Sparkles,
+  Workflow,
 } from 'lucide-react'
 import AccountAvatar from './AccountAvatar'
 import Instagram from './InstagramIcon'
@@ -74,6 +75,14 @@ export default function TopNavbar({ onPreview, onExport }) {
           <span className="h-1.5 w-1.5 rounded-full bg-accent" />
           All changes saved
         </span>
+
+        <Link
+          to="/automation"
+          className="hidden h-9 items-center gap-2 rounded-lg border border-line bg-card px-3 text-[12px] text-muted transition-colors hover:border-accent/40 hover:text-ink sm:flex"
+        >
+          <Workflow size={14} strokeWidth={1.9} />
+          Automation
+        </Link>
 
         <div ref={menuRef} className="relative">
           <button
