@@ -128,7 +128,7 @@ test('protected APIs reject requests without an Instagram session', async () => 
   await withServer(app, async (url) => {
     const session = await fetch(`${url}/api/auth/session`)
     assert.equal(session.status, 200)
-    assert.deepEqual(await session.json(), { authenticated: false })
+    assert.deepEqual(await session.json(), { authenticated: false, legacyDevAccess: false })
 
     const design = await fetch(`${url}/api/design`, {
       method: 'POST',

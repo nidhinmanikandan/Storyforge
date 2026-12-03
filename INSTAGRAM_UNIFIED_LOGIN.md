@@ -44,8 +44,30 @@ STORY_STUDIO_ORIGIN=https://<your-app-host>
 The backend fails closed: if no allowlist is configured, login is refused. If a
 signed-in business has no allowlisted Instagram account, authorization is refused.
 
-Legacy `INSTAGRAM_USER_ID` / `INSTAGRAM_ACCESS_TOKEN` values are **not** used for
-publishing any more. Publishing always uses the account stored in the active session.
+## Temporary legacy local-development mode
+
+The previous env-credential publishing path can be restored temporarily **only for
+local development**:
+
+```dotenv
+ENABLE_LEGACY_INSTAGRAM_ACCESS=true
+INSTAGRAM_USER_ID=<existing account id>
+INSTAGRAM_ACCESS_TOKEN=<existing access token>
+INSTAGRAM_USERNAME=<optional handle for the editor display>
+```
+
+Behavior:
+
+- `/editor` opens directly without Instagram OAuth.
+- `/api/generate`, `/api/design`, and publishing use the env credentials when there is
+  **no** OAuth session.
+- If an OAuth session exists — including an expired or invalid one — it is always used
+  and never falls back to legacy credentials.
+- The mode is ignored when `NODE_ENV=production`, or when `STORY_STUDIO_ORIGIN` /
+  `STORY_STUDIO_ALLOWED_ORIGINS` contains a non-localhost origin. Keep the flag unset
+  on every publicly accessible deployment.
+- Set `ENABLE_LEGACY_INSTAGRAM_ACCESS=false` or remove it to require the normal Unified
+  Login flow again. Restart the backend after changing it.
 
 ## Meta Dashboard setup
 

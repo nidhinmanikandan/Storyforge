@@ -219,6 +219,14 @@ export default function LandingPage() {
                     <ArrowRight size={16} strokeWidth={2.3} className="transition-transform group-hover:translate-x-0.5" />
                   </a>
                 )}
+                {!loading && !authenticated && (
+                  <Link
+                    to="/editor"
+                    className="flex h-12 items-center justify-center rounded-xl border border-line bg-white/[0.025] px-6 text-[13px] text-ink transition-colors hover:border-white/25 hover:bg-white/[0.05]"
+                  >
+                    Open Editor
+                  </Link>
+                )}
                 <a
                   href="#showcase"
                   className="flex h-12 items-center justify-center rounded-xl border border-line bg-white/[0.025] px-6 text-[13px] text-ink transition-colors hover:border-white/25 hover:bg-white/[0.05]"

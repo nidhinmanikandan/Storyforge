@@ -4,6 +4,58 @@ import session from 'express-session'
 export const SESSION_COOKIE_NAME = 'storystudio.sid'
 export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
+const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+// Matches the Graph version used by the previous env-credential publishing flow.
+const DEFAULT_LEGACY_GRAPH_VERSION = 'v23.0'
+
+function isTrueFlag(value) {
+  return String(value || '').trim().toLowerCase() === 'true'
+}
+
+function isLocalHttpOrigin(value) {
+  try {
+    const url = new URL(String(value).trim())
+    return url.protocol === 'http:' && LOCAL_DEV_HOSTS.has(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+export function isLegacyDevAccessEnabled(env = process.env) {
+  if (!isTrueFlag(env.ENABLE_LEGACY_INSTAGRAM_ACCESS)) return false
+  if (env.NODE_ENV === 'production') return false
+
+  const configuredOrigins = [env.STORY_STUDIO_ORIGIN, env.STORY_STUDIO_ALLOWED_ORIGINS]
+    .filter(Boolean)
+    .flatMap((value) => String(value).split(','))
+    .map((value) => value.trim())
+    .filter(Boolean)
+
+  return configuredOrigins.every(isLocalHttpOrigin)
+}
+
+export function getLegacyDevInstagram(env = process.env) {
+  if (!isLegacyDevAccessEnabled(env)) return null
+
+  const userId = env.INSTAGRAM_USER_ID?.trim()
+  const accessToken = env.INSTAGRAM_ACCESS_TOKEN?.trim()
+  const version = env.INSTAGRAM_GRAPH_API_VERSION?.trim() || DEFAULT_LEGACY_GRAPH_VERSION
+
+  if (!userId || !/^\d+$/.test(userId) || !accessToken || !/^v\d+\.\d+$/.test(version)) {
+    return null
+  }
+
+  return {
+    account: {
+      id: userId,
+      username: env.INSTAGRAM_USERNAME?.trim() || userId,
+      profilePictureUrl: null,
+    },
+    accounts: [],
+    credentials: { userId, accessToken, version },
+  }
+}
+
 export function sessionCookieOptions(env = process.env) {
   return {
     httpOnly: true,
@@ -81,7 +133,8 @@ export function requireInstagramSession(req, res, next) {
     })
   }
   if (isInstagramSessionExpired(instagram)) {
-    delete req.session.instagram
+    // Keep the expired OAuth record. Removing it would let a later request fall
+    // through to legacy dev credentials after an OAuth session has failed.
     return res.status(401).json({
       error: 'Your Instagram authorization has expired. Reconnect your account to continue.',
       code: 'INSTAGRAM_SESSION_EXPIRED',
@@ -111,6 +164,23 @@ export function requireInstagramSession(req, res, next) {
       version: instagram.graphVersion,
     },
   }
+  return next()
+}
+
+// Legacy access is a local-development escape hatch only. It is used when no OAuth
+// session exists at all. An existing OAuth session (including an expired or invalid
+// one) is always handled by requireInstagramSession and never falls back to env creds.
+export function requireInstagramOrLegacyDev(req, res, next, { env = process.env } = {}) {
+  if (req.session?.instagram) {
+    return requireInstagramSession(req, res, next)
+  }
+
+  const legacy = getLegacyDevInstagram(env)
+  if (!legacy) {
+    return requireInstagramSession(req, res, next)
+  }
+
+  req.instagram = legacy
   return next()
 }
 

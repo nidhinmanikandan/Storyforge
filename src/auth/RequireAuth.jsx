@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 
 export default function RequireAuth({ children }) {
-  const { loading, authenticated } = useAuth()
+  const { loading, authenticated, legacyDevAccess } = useAuth()
 
   if (loading) {
     return (
@@ -16,7 +16,7 @@ export default function RequireAuth({ children }) {
     )
   }
 
-  if (!authenticated) {
+  if (!authenticated && !legacyDevAccess) {
     return <Navigate to="/?instagram=login_required" replace />
   }
 

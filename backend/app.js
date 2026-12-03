@@ -12,8 +12,9 @@ import {
   createSessionMiddleware,
   destroySession,
   getAuthenticatedInstagram,
+  getLegacyDevInstagram,
   regenerateSession,
-  requireInstagramSession,
+  requireInstagramOrLegacyDev,
   saveSession,
   sessionCookieOptions,
   SESSION_COOKIE_NAME,
@@ -144,12 +145,14 @@ export function createApp({
   publishInstagramStory = defaultPublishInstagramStory,
   instagramAuth = createInstagramAuth(),
   sessionMiddleware = createSessionMiddleware(),
-  requireAuth = requireInstagramSession,
+  requireAuth,
   env = process.env,
 } = {}) {
   const app = express()
   const requireSameOrigin = createOriginGuard(env)
   const allowedOrigins = getAllowedOrigins(env)
+  const authMiddleware =
+    requireAuth || ((req, res, next) => requireInstagramOrLegacyDev(req, res, next, { env }))
 
   app.set('trust proxy', 1)
   app.use(
@@ -169,10 +172,17 @@ export function createApp({
   })
 
   app.get('/api/auth/session', (req, res) => {
-    if (req.session?.instagram && !getAuthenticatedInstagram(req)) {
-      delete req.session.instagram
+    const hadOAuthSession = Boolean(req.session?.instagram)
+    const payload = publicSessionPayload(req)
+    if (!payload.authenticated && !hadOAuthSession) {
+      const legacy = getLegacyDevInstagram(env)
+      if (legacy) {
+        return res
+          .status(200)
+          .json({ ...payload, legacyDevAccess: true, account: legacy.account })
+      }
     }
-    return res.status(200).json(publicSessionPayload(req))
+    return res.status(200).json({ ...payload, legacyDevAccess: false })
   })
 
   app.get('/api/auth/instagram/start', async (req, res) => {
@@ -327,7 +337,7 @@ export function createApp({
     return res.status(200).json({ success: true })
   })
 
-  app.post('/api/generate', requireAuth, async (req, res) => {
+  app.post('/api/generate', authMiddleware, async (req, res) => {
     const rawTopic = req.body?.topic
     const topic = typeof rawTopic === 'string' ? rawTopic.trim().replace(/\s+/g, ' ') : ''
 
@@ -353,7 +363,7 @@ export function createApp({
     }
   })
 
-  app.post('/api/design', requireAuth, async (req, res) => {
+  app.post('/api/design', authMiddleware, async (req, res) => {
     devLog('incoming design request', {
       method: req.method,
       path: req.originalUrl,
@@ -393,7 +403,7 @@ export function createApp({
 
   app.post(
     '/api/instagram/publish-story',
-    requireAuth,
+    authMiddleware,
     requireSameOrigin,
     (req, res, next) => {
       if (req.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'image/jpeg') {

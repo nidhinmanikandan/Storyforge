@@ -14,7 +14,7 @@ import { useAuth } from '../auth/AuthContext'
 
 export default function TopNavbar({ onPreview, onExport }) {
   const navigate = useNavigate()
-  const { account, logout } = useAuth()
+  const { account, legacyDevAccess, logout } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [error, setError] = useState('')
@@ -104,7 +104,7 @@ export default function TopNavbar({ onPreview, onExport }) {
                   </p>
                   <p className="flex items-center gap-1 text-[10px] text-faint">
                     <Instagram size={10} strokeWidth={2} />
-                    Connected account
+                    {legacyDevAccess ? 'Legacy dev account' : 'Connected account'}
                   </p>
                 </div>
               </div>

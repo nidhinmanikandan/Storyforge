@@ -14,6 +14,7 @@ export default function AuthProvider({ children }) {
   const [state, setState] = useState({
     loading: true,
     authenticated: false,
+    legacyDevAccess: false,
     account: null,
     accounts: [],
   })
@@ -24,12 +25,19 @@ export default function AuthProvider({ children }) {
       setState({
         loading: false,
         authenticated: Boolean(session?.authenticated),
+        legacyDevAccess: Boolean(session?.legacyDevAccess),
         account: session?.account || null,
         accounts: Array.isArray(session?.accounts) ? session.accounts : [],
       })
       return session
     } catch {
-      setState({ loading: false, authenticated: false, account: null, accounts: [] })
+      setState({
+        loading: false,
+        authenticated: false,
+        legacyDevAccess: false,
+        account: null,
+        accounts: [],
+      })
       return null
     }
   }, [])
@@ -44,6 +52,7 @@ export default function AuthProvider({ children }) {
     setState((current) => ({
       ...current,
       authenticated: Boolean(account),
+      legacyDevAccess: false,
       account: account || null,
     }))
   }, [])
@@ -57,7 +66,13 @@ export default function AuthProvider({ children }) {
     if (!response.ok) {
       throw new Error('Logout could not be completed. Check the backend and try again.')
     }
-    setState({ loading: false, authenticated: false, account: null, accounts: [] })
+    setState({
+      loading: false,
+      authenticated: false,
+      legacyDevAccess: false,
+      account: null,
+      accounts: [],
+    })
   }, [])
 
   const value = useMemo(
