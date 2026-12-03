@@ -369,10 +369,10 @@ test('idempotency reuses confirmed results and blocks another publish after an u
 test('connection verification uses Facebook Graph API and requires Unified Login system-user permissions', async () => {
   const requests = []
   const result = await verifyInstagramAccount({
-    env: {
-      INSTAGRAM_USER_ID: '12345',
-      INSTAGRAM_ACCESS_TOKEN: 'never-log-this',
-      INSTAGRAM_GRAPH_API_VERSION: 'v23.0',
+    credentials: {
+      userId: '12345',
+      accessToken: 'never-log-this',
+      version: 'v23.0',
     },
     fetchImpl: async (url, options) => {
       requests.push({ url: String(url), options })
@@ -394,17 +394,17 @@ test('connection verification uses Facebook Graph API and requires Unified Login
   assert.ok(requests.every(({ url }) => !url.includes('never-log-this')))
   assert.ok(requests.every(({ options }) => options.headers.Authorization === 'Bearer never-log-this'))
   assert.ok(requests.every(({ options }) => !options.method || options.method === 'GET'))
-  assert.match(requests[0].url, /12345\?fields=id,username$/)
+  assert.match(requests[0].url, /12345\?fields=id,username,profile_picture_url$/)
   assert.match(requests[1].url, /\/me\/permissions$/)
 })
 
 test('connection verification reports missing system-user permissions using Unified Login scope names', async () => {
   await assert.rejects(
     verifyInstagramAccount({
-      env: {
-        INSTAGRAM_USER_ID: '12345',
-        INSTAGRAM_ACCESS_TOKEN: 'never-log-this',
-        INSTAGRAM_GRAPH_API_VERSION: 'v23.0',
+      credentials: {
+        userId: '12345',
+        accessToken: 'never-log-this',
+        version: 'v23.0',
       },
       fetchImpl: async (url) =>
         new Response(
@@ -419,7 +419,7 @@ test('connection verification reports missing system-user permissions using Unif
     {
       code: 'INSTAGRAM_PERMISSION_MISSING',
       message:
-        'The system-user token is missing required Instagram API permissions: instagram_content_publish. Grant these permissions to the system user in Meta Business Settings.',
+        'The connected Instagram account is missing required permissions: instagram_content_publish. Reconnect Instagram and approve content publishing.',
     },
   )
 })
@@ -427,6 +427,14 @@ test('connection verification reports missing system-user permissions using Unif
 test('publish endpoint rejects remote origins and accepts only valid local JPEGs', async () => {
   let publishCalls = 0
   const app = createApp({
+    requireAuth: (req, _res, next) => {
+      req.instagram = {
+        account: { id: '12345', username: 'test-account', profilePictureUrl: null },
+        accounts: [],
+        credentials: { userId: '12345', accessToken: 'session-token', version: 'v23.0' },
+      }
+      next()
+    },
     publishInstagramStory: async () => {
       publishCalls += 1
       return { mediaId: 'media-1' }

@@ -24,7 +24,7 @@ import { applyIntelligentDesign } from './designEngine'
 import { isTypingTarget } from './utils/layerUtils'
 import { instantiateTemplateDocument } from './utils/templateUtils'
 
-const API_URL = 'http://localhost:5000/api/generate'
+const API_URL = '/api/generate'
 
 export default function App() {
   const [topic, setTopic] = useState('')
@@ -134,6 +134,7 @@ export default function App() {
       try {
         response = await fetch(API_URL, {
           method: 'POST',
+          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ topic: cleanTopic }),
         })
@@ -142,6 +143,10 @@ export default function App() {
       }
 
       const data = await response.json().catch(() => null)
+      if (response.status === 401) {
+        window.location.assign('/?instagram=session_expired')
+        return
+      }
       if (!response.ok) {
         throw new Error(data?.error || `Request failed with status ${response.status}.`)
       }

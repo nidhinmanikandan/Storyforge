@@ -226,10 +226,10 @@ export function createInstagramPublisher({
   let shuttingDown = false
   let activeCleanup = null
   let activeOperation = null
-  let uncertainPublishError = null
+  const uncertainPublishErrors = new Map()
   const requestsByKey = new Map()
 
-  async function runPublishStory(image) {
+  async function runPublishStory(image, credentials) {
     if (shuttingDown) {
       throw new PublishingError('The backend is shutting down. Start it again before publishing.', 'PUBLISHING_SHUTDOWN', 503)
     }
@@ -292,7 +292,7 @@ export function createInstagramPublisher({
     activeCleanups.add(cleanup)
     let stage = 'account_verification'
     try {
-      const { credentials } = await verifyAccount()
+      await verifyAccount({ credentials })
       logger('account_verified')
       stage = 'temporary_image_server_start'
       ensureActive()
@@ -401,11 +401,16 @@ export function createInstagramPublisher({
     }
   }
 
-  async function publishStory(image, { idempotencyKey } = {}) {
+  async function publishStory(image, { idempotencyKey, credentials } = {}) {
     validateStoryJpeg(image)
     if (idempotencyKey !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(idempotencyKey)) {
       throw new PublishingError('The publish request key is invalid.', 'INVALID_PUBLISH_REQUEST_KEY', 400)
     }
+
+    // Idempotency is scoped to the connected account. The same exported story
+    // may intentionally be published to a different account after a switch.
+    const accountScope = String(credentials?.userId || '').trim() || 'unscoped'
+    const requestKey = idempotencyKey ? `${accountScope}:${idempotencyKey}` : null
 
     const now = Date.now()
     for (const [key, entry] of requestsByKey) {
@@ -413,8 +418,8 @@ export function createInstagramPublisher({
     }
 
     const imageDigest = createHash('sha256').update(image).digest('hex')
-    if (idempotencyKey) {
-      const existing = requestsByKey.get(idempotencyKey)
+    if (requestKey) {
+      const existing = requestsByKey.get(requestKey)
       if (existing) {
         if (existing.imageDigest !== imageDigest) {
           throw new PublishingError(
@@ -429,10 +434,10 @@ export function createInstagramPublisher({
       }
     }
 
-    if (uncertainPublishError) {
-      throw uncertainPublishError
+    if (uncertainPublishErrors.has(accountScope)) {
+      throw uncertainPublishErrors.get(accountScope)
     }
-    if (idempotencyKey && requestsByKey.size >= 128) {
+    if (requestKey && requestsByKey.size >= 128) {
       throw new PublishingError(
         'The temporary publish-request safety limit has been reached. Wait before publishing again.',
         'PUBLISH_REQUEST_LIMIT',
@@ -447,9 +452,9 @@ export function createInstagramPublisher({
       result: null,
       error: null,
     }
-    if (idempotencyKey) requestsByKey.set(idempotencyKey, entry)
-    const operation = runPublishStory(image)
-    if (idempotencyKey) entry.promise = operation
+    if (requestKey) requestsByKey.set(requestKey, entry)
+    const operation = runPublishStory(image, credentials)
+    if (requestKey) entry.promise = operation
 
     try {
       const result = await operation
@@ -459,10 +464,10 @@ export function createInstagramPublisher({
     } catch (error) {
       entry.promise = null
       if (error?.code === 'INSTAGRAM_PUBLISH_RESULT_UNKNOWN') {
-        uncertainPublishError = error
+        uncertainPublishErrors.set(accountScope, error)
         entry.error = error
-      } else if (idempotencyKey) {
-        requestsByKey.delete(idempotencyKey)
+      } else if (requestKey) {
+        requestsByKey.delete(requestKey)
       }
       throw error
     }

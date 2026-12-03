@@ -21,6 +21,12 @@ function failure(message, status, code) {
   return error
 }
 
+// Route-behavior tests focus on the handler wiring; authorization itself is
+// covered by the dedicated auth tests below.
+function allowAll(_req, _res, next) {
+  next()
+}
+
 async function waitFor(predicate, timeoutMs = 1000) {
   const start = Date.now()
   while (!predicate()) {
@@ -30,7 +36,7 @@ async function waitFor(predicate, timeoutMs = 1000) {
 }
 
 test('GET /api/health reports backend availability', async () => {
-  await withServer(createApp(), async (url) => {
+  await withServer(createApp({ requireAuth: allowAll }), async (url) => {
     const response = await fetch(`${url}/api/health`)
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { status: 'ok', service: 'storystudio-backend' })
@@ -39,6 +45,7 @@ test('GET /api/health reports backend availability', async () => {
 
 test('POST /api/design returns a validated plan and structured errors for invalid requests', async () => {
   const app = createApp({
+    requireAuth: allowAll,
     generateDesignPlan: async (body) => {
       if (!body.prompt) throw failure('A topic or prompt is required.', 400, 'INVALID_DESIGN_REQUEST')
       return { templateId: 'builtin-test', paletteId: 'mint', assetAssignments: [] }
@@ -76,6 +83,7 @@ test('POST /api/design returns a validated plan and structured errors for invali
 
 test('simulated Gemini failures and deadlines do not terminate the backend', async () => {
   const app = createApp({
+    requireAuth: allowAll,
     generateDesignPlan: async () => {
       throw failure('Gemini is temporarily unavailable.', 503, 'GEMINI_UNAVAILABLE')
     },
@@ -93,6 +101,7 @@ test('simulated Gemini failures and deadlines do not terminate the backend', asy
     })
 
     const timedOutApp = createApp({
+      requireAuth: allowAll,
       generateDesignPlan: async () => {
         throw failure('Gemini request timed out after 40 ms.', 504, 'GEMINI_TIMEOUT')
       },
@@ -118,6 +127,7 @@ test('simulated Gemini failures and deadlines do not terminate the backend', asy
 test('client cancellation is propagated to the design service', async () => {
   let observedSignal = null
   const app = createApp({
+    requireAuth: allowAll,
     generateDesignPlan: async (_body, options) => {
       observedSignal = options.signal
       return new Promise((_resolve, reject) => {
@@ -149,7 +159,7 @@ test('client cancellation is propagated to the design service', async () => {
 })
 
 test('legacy generate endpoint validates missing topics', async () => {
-  await withServer(createApp(), async (url) => {
+  await withServer(createApp({ requireAuth: allowAll }), async (url) => {
     const response = await fetch(`${url}/api/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

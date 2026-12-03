@@ -7,6 +7,7 @@ export async function requestDesignPlan(payload, signal, onStage) {
   try {
     response = await fetch(DESIGN_API_URL, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal,
@@ -26,6 +27,9 @@ export async function requestDesignPlan(payload, signal, onStage) {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      window.location.assign('/?instagram=session_expired')
+    }
     const backendMessage =
       data?.error || (text && text.length <= 300 ? text.trim() : '')
     throw new Error(

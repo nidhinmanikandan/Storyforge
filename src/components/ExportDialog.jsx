@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Download, LoaderCircle, X } from 'lucide-react'
+import { Camera, Download, LoaderCircle, Unplug, X } from 'lucide-react'
 import StoryPoster from './StoryPoster'
+import { useAuth } from '../auth/AuthContext'
 import {
   createPosterJpeg,
   downloadJpeg,
@@ -18,11 +19,14 @@ async function createPublishRequestKey(blob) {
 }
 
 export default function ExportDialog({ design, onClose }) {
+  const { account } = useAuth()
   const previewRef = useRef(null)
   const [action, setAction] = useState('')
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [reconnect, setReconnect] = useState(false)
   const isBusy = action !== ''
+  const username = account?.username || 'instagram'
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -68,12 +72,14 @@ export default function ExportDialog({ design, onClose }) {
     setAction('publishing')
     setError('')
     setSuccess('')
+    setReconnect(false)
 
     try {
       const blob = await createPosterJpeg(svg)
       const idempotencyKey = await createPublishRequestKey(blob)
-      const response = await fetch('http://localhost:5000/api/instagram/publish-story', {
+      const response = await fetch('/api/instagram/publish-story', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'image/jpeg',
           'Idempotency-Key': idempotencyKey,
@@ -82,17 +88,18 @@ export default function ExportDialog({ design, onClose }) {
       })
       const result = await response.json().catch(() => ({}))
       if (!response.ok || result.success !== true || !result.mediaId) {
+        setReconnect(Boolean(result.reconnect) || response.status === 401)
         throw new Error(
           typeof result.error === 'string'
             ? result.error
             : 'Instagram Story publishing failed. Please try again later.',
         )
       }
-      setSuccess('Story published successfully')
+      setSuccess(`Story published to @${username}`)
     } catch (cause) {
       setError(
         cause instanceof TypeError
-          ? 'Could not reach the local backend. Make sure StoryStudio is running and try again.'
+          ? 'Could not reach the StoryStudio backend. Make sure it is running and try again.'
           : cause instanceof Error
             ? cause.message
             : 'Instagram Story publishing failed. Please try again.',
@@ -144,10 +151,24 @@ export default function ExportDialog({ design, onClose }) {
           </span>
         </div>
 
+        <div className="mt-2 flex items-center justify-between rounded-lg border border-line bg-card px-3 py-2">
+          <span className="text-[11px] uppercase tracking-[0.16em] text-faint">Publishing to</span>
+          <span className="max-w-[230px] truncate text-[12px] text-accent">@{username}</span>
+        </div>
+
         {error && (
-          <p role="alert" className="mt-3 text-[11px] text-[#ff9b9b]">
-            {error}
-          </p>
+          <div role="alert" className="mt-3 text-[11px] text-[#ff9b9b]">
+            <p>{error}</p>
+            {reconnect && (
+              <a
+                href="/api/auth/instagram/start?reauth=1"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-[11px] text-ink transition-colors hover:border-accent"
+              >
+                <Unplug size={12} strokeWidth={2} />
+                Reconnect Instagram
+              </a>
+            )}
+          </div>
         )}
         {success && (
           <p role="status" className="mt-3 text-[11px] text-accent">

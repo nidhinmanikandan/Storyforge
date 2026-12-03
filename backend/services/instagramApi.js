@@ -1,29 +1,35 @@
-const DEFAULT_GRAPH_VERSION = 'v23.0'
+const DEFAULT_GRAPH_VERSION = 'v27.0'
 const REQUIRED_PERMISSIONS = ['instagram_basic', 'instagram_content_publish']
 
 export class InstagramApiError extends Error {
-  constructor(message, code = 'INSTAGRAM_API_ERROR', status = 502) {
-    super(message)
+  constructor(message, code = 'INSTAGRAM_API_ERROR', status = 502, options = {}) {
+    super(message, options)
     this.name = 'InstagramApiError'
     this.code = code
     this.status = status
+    if (options.reconnectRequired) this.reconnectRequired = true
   }
 }
 
-function getCredentials(env = process.env) {
-  const userId = env.INSTAGRAM_USER_ID?.trim()
-  const accessToken = env.INSTAGRAM_ACCESS_TOKEN?.trim()
-  const version = env.INSTAGRAM_GRAPH_API_VERSION?.trim() || DEFAULT_GRAPH_VERSION
+function normalizeCredentials(credentials) {
+  const userId = String(credentials?.userId || '').trim()
+  const accessToken = String(credentials?.accessToken || '').trim()
+  const version = String(credentials?.version || '').trim() || DEFAULT_GRAPH_VERSION
 
-  if (!userId || !/^\d+$/.test(userId) || !accessToken) {
+  if (!/^\d+$/.test(userId) || !accessToken) {
     throw new InstagramApiError(
-      'Instagram publishing is not configured. Check INSTAGRAM_USER_ID and INSTAGRAM_ACCESS_TOKEN in backend/.env.',
-      'INSTAGRAM_NOT_CONFIGURED',
-      503,
+      'No Instagram account is connected. Connect an Instagram account before publishing.',
+      'INSTAGRAM_NOT_CONNECTED',
+      401,
+      { reconnectRequired: true },
     )
   }
   if (!/^v\d+\.\d+$/.test(version)) {
-    throw new InstagramApiError('The configured Instagram Graph API version is invalid.', 'INSTAGRAM_CONFIG_INVALID', 503)
+    throw new InstagramApiError(
+      'The connected Instagram Graph API version is invalid.',
+      'INSTAGRAM_CONFIG_INVALID',
+      503,
+    )
   }
 
   return { userId, accessToken, version }
@@ -35,17 +41,23 @@ function createRequestTimeout() {
   return { signal: controller.signal, clear: () => clearTimeout(timer) }
 }
 
-async function graphRequest(path, { method = 'GET', body, fetchImpl = fetch, credentials = getCredentials() } = {}) {
+function metaErrorCode(result) {
+  const code = Number(result?.error?.code)
+  return Number.isFinite(code) ? code : null
+}
+
+async function graphRequest(path, { method = 'GET', body, fetchImpl = fetch, credentials } = {}) {
+  const auth = normalizeCredentials(credentials)
   if (!/^[\w.-]+(?:\/[\w.-]+)?(?:\?[\w=,.-]+)?$/.test(path)) {
     throw new InstagramApiError('Instagram returned an invalid resource identifier.', 'INSTAGRAM_INVALID_ID')
   }
-  const url = new URL(`https://graph.facebook.com/${credentials.version}/${path}`)
+  const url = new URL(`https://graph.facebook.com/${auth.version}/${path}`)
   const { signal, clear } = createRequestTimeout()
   try {
     const response = await fetchImpl(url, {
       method,
       headers: {
-        Authorization: `Bearer ${credentials.accessToken}`,
+        Authorization: `Bearer ${auth.accessToken}`,
         ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
       },
       body,
@@ -53,9 +65,24 @@ async function graphRequest(path, { method = 'GET', body, fetchImpl = fetch, cre
     })
     const result = await response.json().catch(() => ({}))
     if (!response.ok || result.error) {
-      const errorCode = result.error?.code
+      const errorCode = metaErrorCode(result)
+      if (errorCode === 190 || errorCode === 102 || errorCode === 463 || errorCode === 467) {
+        throw new InstagramApiError(
+          'The Instagram authorization is no longer valid. Reconnect your Instagram account and try again.',
+          'INSTAGRAM_AUTH_EXPIRED',
+          401,
+          { reconnectRequired: true },
+        )
+      }
+      if (errorCode === 4 || errorCode === 17 || errorCode === 32 || errorCode === 613) {
+        throw new InstagramApiError(
+          'Instagram is rate-limiting StoryStudio. Wait a few minutes and try again.',
+          'INSTAGRAM_RATE_LIMITED',
+          429,
+        )
+      }
       throw new InstagramApiError(
-        'Instagram rejected the request. Check the account, token, permissions, and Meta app configuration.',
+        'Instagram rejected the request. Check the account, permissions, and Meta app configuration.',
         `INSTAGRAM_GRAPH_${errorCode || response.status}`,
         502,
       )
@@ -73,18 +100,23 @@ async function graphRequest(path, { method = 'GET', body, fetchImpl = fetch, cre
   }
 }
 
-export async function verifyInstagramAccount({ fetchImpl = fetch, env = process.env } = {}) {
-  const credentials = getCredentials(env)
-  const account = await graphRequest(`${credentials.userId}?fields=id,username`, {
+export async function verifyInstagramAccount({ credentials, fetchImpl = fetch } = {}) {
+  const auth = normalizeCredentials(credentials)
+  const account = await graphRequest(`${auth.userId}?fields=id,username,profile_picture_url`, {
     fetchImpl,
-    credentials,
+    credentials: auth,
   })
 
-  if (String(account.id) !== credentials.userId) {
-    throw new InstagramApiError('The configured Instagram account could not be verified.', 'INSTAGRAM_ACCOUNT_MISMATCH', 503)
+  if (String(account.id) !== auth.userId) {
+    throw new InstagramApiError(
+      'The connected Instagram account could not be verified.',
+      'INSTAGRAM_ACCOUNT_MISMATCH',
+      503,
+      { reconnectRequired: true },
+    )
   }
 
-  const permissionResult = await graphRequest('me/permissions', { fetchImpl, credentials })
+  const permissionResult = await graphRequest('me/permissions', { fetchImpl, credentials: auth })
   const granted = new Set(
     (Array.isArray(permissionResult.data) ? permissionResult.data : [])
       .filter((permission) => permission.status === 'granted')
@@ -93,31 +125,48 @@ export async function verifyInstagramAccount({ fetchImpl = fetch, env = process.
   const missing = REQUIRED_PERMISSIONS.filter((permission) => !granted.has(permission))
   if (missing.length) {
     throw new InstagramApiError(
-      `The system-user token is missing required Instagram API permissions: ${missing.join(', ')}. Grant these permissions to the system user in Meta Business Settings.`,
+      `The connected Instagram account is missing required permissions: ${missing.join(', ')}. Reconnect Instagram and approve content publishing.`,
       'INSTAGRAM_PERMISSION_MISSING',
-      503,
+      403,
+      { reconnectRequired: true },
     )
   }
 
-  return { userId: credentials.userId, credentials }
+  return {
+    userId: auth.userId,
+    credentials: auth,
+    account: {
+      id: auth.userId,
+      username: typeof account.username === 'string' ? account.username : '',
+      profilePictureUrl:
+        typeof account.profile_picture_url === 'string' ? account.profile_picture_url : null,
+    },
+  }
 }
 
 export async function createStoryContainer(imageUrl, { credentials, fetchImpl = fetch } = {}) {
+  const auth = normalizeCredentials(credentials)
   const form = new URLSearchParams({ image_url: imageUrl, media_type: 'STORIES' })
-  const result = await graphRequest(`${credentials.userId}/media`, {
+  const result = await graphRequest(`${auth.userId}/media`, {
     method: 'POST',
     body: form,
     fetchImpl,
-    credentials,
+    credentials: auth,
   })
-  if (!result.id) throw new InstagramApiError('Instagram did not return a media container ID.', 'INSTAGRAM_CONTAINER_FAILED')
+  if (!result.id) {
+    throw new InstagramApiError('Instagram did not return a media container ID.', 'INSTAGRAM_CONTAINER_FAILED')
+  }
   if (!/^[\w.-]+$/.test(String(result.id))) {
     throw new InstagramApiError('Instagram returned an invalid media container ID.', 'INSTAGRAM_CONTAINER_FAILED')
   }
   return result.id
 }
 
-export async function waitForStoryContainer(containerId, { credentials, fetchImpl = fetch, timeoutMs = 90000 } = {}) {
+export async function waitForStoryContainer(
+  containerId,
+  { credentials, fetchImpl = fetch, timeoutMs = 90000 } = {},
+) {
+  const auth = normalizeCredentials(credentials)
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (!/^[\w.-]+$/.test(String(containerId))) {
@@ -125,7 +174,7 @@ export async function waitForStoryContainer(containerId, { credentials, fetchImp
     }
     const result = await graphRequest(`${containerId}?fields=status_code`, {
       fetchImpl,
-      credentials,
+      credentials: auth,
     })
     if (result.status_code === 'FINISHED') return
     if (result.status_code === 'ERROR' || result.status_code === 'EXPIRED') {
@@ -133,17 +182,22 @@ export async function waitForStoryContainer(containerId, { credentials, fetchImp
     }
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
-  throw new InstagramApiError('Instagram took too long to prepare the Story. It was not published.', 'INSTAGRAM_CONTAINER_TIMEOUT', 504)
+  throw new InstagramApiError(
+    'Instagram took too long to prepare the Story. It was not published.',
+    'INSTAGRAM_CONTAINER_TIMEOUT',
+    504,
+  )
 }
 
 export async function publishStoryContainer(containerId, { credentials, fetchImpl = fetch } = {}) {
+  const auth = normalizeCredentials(credentials)
   const form = new URLSearchParams({ creation_id: containerId })
   try {
-    const result = await graphRequest(`${credentials.userId}/media_publish`, {
+    const result = await graphRequest(`${auth.userId}/media_publish`, {
       method: 'POST',
       body: form,
       fetchImpl,
-      credentials,
+      credentials: auth,
     })
     if (!result.id) {
       throw new InstagramApiError(
@@ -160,6 +214,7 @@ export async function publishStoryContainer(containerId, { credentials, fetchImp
         'Instagram did not confirm whether the Story was published. Check Instagram before trying again.',
         'INSTAGRAM_PUBLISH_RESULT_UNKNOWN',
         502,
+        { cause: error },
       )
     }
     throw error
