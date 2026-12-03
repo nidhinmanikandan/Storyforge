@@ -137,7 +137,7 @@ function TextLayer({ layer, isEditing, onTextChange, onTextFinish }) {
         aria-label={`Edit ${layer.name}`}
         style={{
           ...sharedStyle,
-          border: '1px solid #4FFF42',
+          border: '1px solid var(--color-accent)',
           background: 'rgba(0, 0, 0, 0.35)',
           outline: 'none',
           resize: 'none',

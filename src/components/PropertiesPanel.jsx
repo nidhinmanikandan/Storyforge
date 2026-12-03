@@ -249,7 +249,7 @@ function ImageProperties({ layer, onUpdate }) {
           checked={layer.aspectLocked !== false}
           disabled={layer.locked}
           onChange={(event) => onUpdate({ aspectLocked: event.target.checked })}
-          className="h-4 w-4 accent-[#4FFF42]"
+          className="h-4 w-4 accent-[var(--color-accent)]"
         />
       </label>
       <button
@@ -518,7 +518,7 @@ function AIControls({ layer, onUpdate }) {
               checked={layer.aiReplaceable === true}
               disabled={disabled}
               onChange={(event) => onUpdate({ aiReplaceable: event.target.checked })}
-              className="h-4 w-4 accent-[#4FFF42]"
+              className="h-4 w-4 accent-[var(--color-accent)]"
             />
           </label>
         )}
@@ -541,7 +541,7 @@ function AIControls({ layer, onUpdate }) {
             checked={layer.aiProtected === true}
             disabled={disabled}
             onChange={(event) => onUpdate({ aiProtected: event.target.checked })}
-            className="h-4 w-4 accent-[#4FFF42]"
+            className="h-4 w-4 accent-[var(--color-accent)]"
           />
         </label>
 

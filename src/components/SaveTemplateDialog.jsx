@@ -196,7 +196,7 @@ export default function SaveTemplateDialog({
             checked={aiEnabled}
             onChange={(event) => setAiEnabled(event.target.checked)}
             disabled={busy}
-            className="mt-0.5 h-4 w-4 accent-[#4FFF42]"
+            className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]"
           />
           <span>
             <span className="block text-[11px] text-ink">AI enabled</span>

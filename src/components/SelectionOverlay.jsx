@@ -35,7 +35,7 @@ export default function SelectionOverlay({ layer, scale, onHandlePointerDown }) 
           width={layer.width}
           height={height}
           fill="none"
-          stroke="#4FFF42"
+          stroke="var(--color-accent)"
           strokeWidth={strokeWidth}
           strokeDasharray={layer.locked ? `${6 / safeScale} ${4 / safeScale}` : undefined}
         />
@@ -47,7 +47,7 @@ export default function SelectionOverlay({ layer, scale, onHandlePointerDown }) 
               y1={top}
               x2={cx}
               y2={top - rotationDistance}
-              stroke="#4FFF42"
+              stroke="var(--color-accent)"
               strokeWidth={strokeWidth}
             />
             <circle
@@ -55,7 +55,7 @@ export default function SelectionOverlay({ layer, scale, onHandlePointerDown }) 
               cy={top - rotationDistance}
               r={handleSize / 2}
               fill="#181818"
-              stroke="#4FFF42"
+              stroke="var(--color-accent)"
               strokeWidth={strokeWidth}
               className="pointer-events-auto cursor-grab"
               onPointerDown={(event) => onHandlePointerDown(event, 'rotate')}
@@ -72,7 +72,7 @@ export default function SelectionOverlay({ layer, scale, onHandlePointerDown }) 
                   width={handleSize}
                   height={handleSize}
                   fill="#181818"
-                  stroke="#4FFF42"
+                  stroke="var(--color-accent)"
                   strokeWidth={strokeWidth}
                   className="pointer-events-auto"
                   style={{ cursor: handle.id.includes('n') || handle.id.includes('s') ? 'ns-resize' : 'ew-resize' }}

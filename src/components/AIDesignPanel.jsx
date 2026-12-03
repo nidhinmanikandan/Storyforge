@@ -262,7 +262,7 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
                   onChange={(event) =>
                     setSettings((current) => ({ ...current, [setting.id]: event.target.checked }))
                   }
-                  className="h-4 w-4 shrink-0 accent-[#4FFF42]"
+                  className="h-4 w-4 shrink-0 accent-[var(--color-accent)]"
                 />
               </label>
             ))}

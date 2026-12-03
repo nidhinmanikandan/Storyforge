@@ -14,18 +14,17 @@ test('routing exposes the landing page, account chooser, and protected editor', 
   assert.match(main, /<AuthProvider>/)
 })
 
-test('landing page carries the StoryStudio hero, showcase, features, and Instagram CTA', () => {
+test('landing page keeps the studio access and Instagram connection paths', () => {
   const landing = readSource('../src/pages/LandingPage.jsx')
+  const hero = readSource('../src/pages/landing/HeroSection.jsx')
 
-  assert.match(landing, /Create\./)
-  assert.match(landing, /Design\./)
-  assert.match(landing, /Publish\./)
-  assert.match(landing, /Continue with Instagram/)
-  assert.match(landing, /Open Editor/)
-  assert.match(landing, /builtInTemplates/)
-  assert.match(landing, /#showcase/)
-  assert.match(landing, /#features/)
-  assert.match(landing, /text-accent/)
+  assert.match(landing, /href: '#templates'/)
+  assert.match(landing, /href: '#workflow'/)
+  assert.match(landing, /to="\/editor"/)
+  assert.match(landing, /\/api\/auth\/instagram\/start/)
+  assert.match(hero, /Make stories/)
+  assert.match(hero, /worth sharing\./)
+  assert.match(hero, /\/api\/auth\/instagram\/start/)
 })
 
 test('editor navbar shows the connected account and exposes switch/logout actions', () => {

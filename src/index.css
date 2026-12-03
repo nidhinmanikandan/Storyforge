@@ -7,7 +7,9 @@
   --color-workspace: #242424;
   --color-card: #2a2a2a;
   --color-line: #383838;
-  --color-accent: #4fff42;
+  --color-accent: #8338ec;
+  --color-landing-dark: #101110;
+  --color-landing-light: #f3f0e9;
   --color-ink: #f4f4f4;
   --color-muted: #a0a0a0;
   --color-faint: #707070;
@@ -42,6 +44,11 @@ body {
 }
 
 input[type='range'] {
+  accent-color: var(--color-accent);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
   accent-color: var(--color-accent);
 }
 
