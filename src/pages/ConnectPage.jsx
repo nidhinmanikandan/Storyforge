@@ -124,7 +124,7 @@ export default function ConnectPage() {
               <div className="mt-4 flex flex-wrap gap-2">
                 <a
                   href="/api/auth/instagram/start"
-                  className="flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-[12px] font-medium text-black transition-[filter] hover:brightness-95"
+                  className="flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-[12px] font-medium text-white transition-[filter] hover:brightness-95"
                 >
                   <Instagram size={15} strokeWidth={2.1} />
                   Continue with Instagram

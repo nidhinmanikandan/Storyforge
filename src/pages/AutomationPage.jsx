@@ -44,7 +44,7 @@ export default function AutomationPage() {
             <button
               type="button"
               onClick={handleNewWorkflow}
-              className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-[13px] font-medium text-black transition-[filter] hover:brightness-95"
+              className="flex h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-[13px] font-medium text-white transition-[filter] hover:brightness-95"
             >
               <Plus size={16} strokeWidth={2.3} />
               New Workflow

@@ -242,7 +242,7 @@ export default function SaveTemplateDialog({
           <button
             type="submit"
             disabled={busy || !name.trim()}
-            className="h-9 rounded-lg bg-accent px-4 text-[11px] font-medium text-black transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 rounded-lg bg-accent px-4 text-[11px] font-medium text-white transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {busy ? 'Working…' : config.submitLabel}
           </button>

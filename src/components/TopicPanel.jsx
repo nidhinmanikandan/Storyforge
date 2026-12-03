@@ -45,7 +45,7 @@ export default function TopicPanel({ topic, onTopicChange, onGenerate, isGenerat
           type="button"
           onClick={onGenerate}
           disabled={isGenerating}
-          className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[13px] font-medium text-black transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[13px] font-medium text-white transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isGenerating ? (
             <>

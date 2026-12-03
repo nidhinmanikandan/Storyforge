@@ -181,7 +181,7 @@ export default function ExportDialog({ design, onClose }) {
             type="button"
             onClick={handleDownload}
             disabled={isBusy}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-black transition-[filter] hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-white transition-[filter] hover:brightness-95 disabled:cursor-wait disabled:opacity-60"
           >
             {action === 'downloading' ? (
               <LoaderCircle size={15} className="animate-spin" strokeWidth={2} />

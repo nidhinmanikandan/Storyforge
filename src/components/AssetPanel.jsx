@@ -399,7 +399,7 @@ export default function AssetPanel({ uploadedAssets = [], onUpload, onUpdateAsse
               </button>
               <button
                 type="submit"
-                className="h-9 rounded-lg bg-accent px-4 text-[11px] font-medium text-black transition-[filter] hover:brightness-95"
+                className="h-9 rounded-lg bg-accent px-4 text-[11px] font-medium text-white transition-[filter] hover:brightness-95"
               >
                 Save details
               </button>

@@ -277,7 +277,7 @@ export default function AIDesignPanel({ design, uploadedAssets = [], onApply }) 
             type="button"
             onClick={() => handleGenerate(false)}
             disabled={busy || !prompt.trim()}
-            className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-black transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-white transition-[filter] hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Sparkles size={14} strokeWidth={1.8} />
             Generate Design

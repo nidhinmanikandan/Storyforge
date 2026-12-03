@@ -164,7 +164,7 @@ export default function TopNavbar({ onPreview, onExport }) {
         <button
           type="button"
           onClick={onExport}
-          className="flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-medium text-black transition-[filter] hover:brightness-95"
+          className="flex h-9 items-center gap-2 rounded-lg bg-accent px-4 text-[13px] font-medium text-white transition-[filter] hover:brightness-95"
         >
           <Download size={15} strokeWidth={2} />
           Export

@@ -122,7 +122,7 @@ export default function TemplatesPanel({ design, onApplyTemplate }) {
         <button
           type="button"
           onClick={() => setDialog({ mode: 'create' })}
-          className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-black transition-[filter] hover:brightness-95"
+          className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-[12px] font-medium text-white transition-[filter] hover:brightness-95"
         >
           <Save size={15} strokeWidth={2} />
           Save current design as template
