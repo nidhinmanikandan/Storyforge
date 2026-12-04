@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Automation Studio runtime data (contains publishing history, never credentials)
+backend/data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

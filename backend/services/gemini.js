@@ -52,6 +52,30 @@ const storySchema = {
   required: ['topic', 'category', 'title', 'description'],
 }
 
+const storyTopicsSchema = {
+  type: Type.OBJECT,
+  properties: {
+    topics: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          topic: {
+            type: Type.STRING,
+            description: 'A short, specific Story topic of 3 to 10 words.',
+          },
+          angle: {
+            type: Type.STRING,
+            description: 'The distinct angle or question this topic explores.',
+          },
+        },
+        required: ['topic', 'angle'],
+      },
+    },
+  },
+  required: ['topics'],
+}
+
 const briefSideSchema = {
   type: Type.OBJECT,
   nullable: true,
@@ -707,6 +731,12 @@ function resolveClient(options) {
   return options.client || genAI
 }
 
+// Single call site for the configured Gemini model. Content, design and topic
+// requests share the same client and keep their individual prompts/schemas.
+function callGenerateContent(client, request) {
+  return client.models.generateContent(request)
+}
+
 export async function generateDesignPlan(rawRequest, options = {}) {
   const client = resolveClient(options)
   if (!client) {
@@ -744,7 +774,7 @@ export async function generateDesignPlan(rawRequest, options = {}) {
       try {
         const response = await runWithSignal(
           () =>
-            client.models.generateContent({
+            callGenerateContent(client, {
               model: options.model || model,
               contents: userData,
               config: {
@@ -835,7 +865,7 @@ export async function generateStoryContent(topic, options = {}) {
   try {
     const response = await runWithSignal(
       () =>
-        client.models.generateContent({
+        callGenerateContent(client, {
           model: options.model || model,
           contents: prompt,
           config: {
@@ -877,6 +907,78 @@ export async function generateStoryContent(topic, options = {}) {
     }
 
     return { topic, category, title, description }
+  } finally {
+    cleanup()
+  }
+}
+
+/**
+ * Discover a batch of distinct Story topics for an automation series. Topic
+ * planning uses the same configured Gemini client/model as content generation
+ * and does not change the existing content prompt or schema.
+ */
+export async function generateStoryTopics(
+  { topic, count, avoidTopics = [] },
+  options = {},
+) {
+  const client = resolveClient(options)
+  if (!client) {
+    throw fail('GEMINI_API_KEY is not configured.', 500, 'GEMINI_NOT_CONFIGURED')
+  }
+
+  const baseTopic = cleanText(topic, 120)
+  const requested = Math.min(20, Math.max(1, Number(count) || 1))
+  if (!baseTopic) throw fail('A base topic is required.', 400, 'INVALID_TOPIC_REQUEST')
+
+  const avoid = sanitizeStringArray(avoidTopics, 200, 120)
+  const prompt = [
+    'Create distinct Instagram Story topics for one automated content series.',
+    `Base topic: "${baseTopic}"`,
+    `Topic count: ${requested}`,
+    '',
+    'Rules:',
+    '- Every topic must be a specific 3 to 10 word phrase with a genuinely different angle, question or fact.',
+    '- Do not repeat, rephrase or closely paraphrase another topic in this batch.',
+    '- Do not use any topic from the avoid list below.',
+    '- Stay factually grounded in the base topic. No hashtags, emoji, markdown or clickbait.',
+    '- Return only the single JSON object described by the schema.',
+    '',
+    `Avoid list: ${JSON.stringify(avoid)}`,
+  ].join('\n')
+
+  const timeoutMs = resolveTimeout(options)
+  const { signal, cleanup } = createDeadlineSignal(options.signal, timeoutMs)
+  try {
+    const response = await runWithSignal(
+      () =>
+        callGenerateContent(client, {
+          model: options.model || model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: storyTopicsSchema,
+            abortSignal: signal,
+            httpOptions: { timeout: timeoutMs },
+          },
+        }),
+      signal,
+    )
+    const text = response?.text?.trim()
+    if (!text) throw fail('Gemini returned empty Story topics.', 502, 'EMPTY_GEMINI_RESPONSE')
+
+    let data
+    try {
+      data = JSON.parse(text)
+    } catch {
+      throw fail('Gemini returned invalid topic JSON.', 502, 'INVALID_GEMINI_JSON')
+    }
+
+    const rawTopics = Array.isArray(data?.topics) ? data.topics : []
+    return rawTopics
+      .map((entry) => (typeof entry === 'string' ? entry : entry?.topic))
+      .map((value) => cleanText(value, 120))
+      .filter(Boolean)
+      .slice(0, requested)
   } finally {
     cleanup()
   }

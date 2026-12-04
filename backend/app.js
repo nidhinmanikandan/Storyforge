@@ -8,6 +8,8 @@ import {
 import { createInstagramAuth, getMetaAppOrigin } from './services/instagramAuth.js'
 import { publishInstagramStory as defaultPublishInstagramStory } from './services/instagramPublishing.js'
 import { MAX_IMAGE_BYTES, validateStoryJpeg } from './services/storyImage.js'
+import { createAutomationService } from './services/automation/service.js'
+import { createAutomationRouter } from './routes/automation.js'
 import {
   createSessionMiddleware,
   destroySession,
@@ -67,7 +69,7 @@ export function getAllowedOrigins(env = process.env) {
   return origins
 }
 
-function createOriginGuard(env = process.env) {
+export function createOriginGuard(env = process.env) {
   const allowedOrigins = getAllowedOrigins(env)
   return (req, res, next) => {
     const origin = req.get('origin')
@@ -147,6 +149,7 @@ export function createApp({
   sessionMiddleware = createSessionMiddleware(),
   requireAuth,
   env = process.env,
+  automationService = createAutomationService({ env }),
 } = {}) {
   const app = express()
   const requireSameOrigin = createOriginGuard(env)
@@ -440,6 +443,13 @@ export function createApp({
       }
     },
   )
+
+  const automation = createAutomationRouter({
+    service: automationService,
+    requireAuth: authMiddleware,
+    requireSameOrigin,
+  })
+  app.use('/api/automation', automation.router)
 
   app.use((error, _req, res, _next) => {
     if (error instanceof SyntaxError && 'body' in error) {

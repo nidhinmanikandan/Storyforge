@@ -13,16 +13,35 @@ test('automation workspace is protected and mounted at /automation', () => {
   assert.match(main, /<RequireAuth>/)
 })
 
-test('automation dashboard exposes summary cards, workflow list, and New Workflow action', () => {
+test('automation dashboard exposes summary cards, workflow list, and New automation action', () => {
   const page = readSource('../src/pages/AutomationPage.jsx')
 
   assert.match(page, /Active Workflows/)
   assert.match(page, /Scheduled Stories/)
   assert.match(page, /Published Stories/)
-  assert.match(page, /New Workflow/)
+  assert.match(page, /Failed Stories/)
+  assert.match(page, /New automation/)
   assert.match(page, /WorkflowList/)
   assert.match(page, /SummaryCard/)
   assert.match(page, /Automation Studio/)
+  assert.match(page, /Your content, working on autopilot\./)
+  assert.match(page, /AutomationWizard/)
+})
+
+test('automation wizard covers content, design, schedule and plan editing', () => {
+  const wizard = readSource('../src/components/automation/AutomationWizard.jsx')
+
+  for (const label of ['Content', 'Design', 'Schedule']) {
+    assert.match(wizard, new RegExp(`label: '${label}'`))
+  }
+  assert.match(wizard, /DURATION_PRESETS = \[7, 10, 15, 30\]/)
+  assert.match(wizard, /Intelligent design/)
+  assert.match(wizard, /Fixed template/)
+  assert.match(wizard, /Generate content plan/)
+  assert.match(wizard, /Regenerate plan/)
+  assert.match(wizard, /Activate this automation/)
+  assert.match(wizard, /dailyTimes/)
+  assert.match(wizard, /timezone/)
 })
 
 test('automation navigation contains the required sidebar destinations', () => {

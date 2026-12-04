@@ -40,15 +40,11 @@ export default function AutomationSidebar() {
         {upcomingNavigation.map(({ label, icon: Icon }) => (
           <span
             key={label}
-            aria-disabled="true"
-            title={`${label} arrives in a later phase`}
-            className="flex min-w-max cursor-not-allowed items-center gap-2.5 rounded-lg px-3 py-2.5 text-[12px] text-faint/70 lg:min-w-0"
+            title={`${label} is available as a dashboard tab`}
+            className="flex min-w-max items-center gap-2.5 rounded-lg px-3 py-2.5 text-[12px] text-faint lg:min-w-0"
           >
             <Icon size={16} strokeWidth={1.9} />
             <span className="flex-1">{label}</span>
-            <span className="rounded-full border border-line bg-card px-1.5 py-0.5 text-[8px] uppercase tracking-[0.1em] text-faint">
-              Soon
-            </span>
           </span>
         ))}
       </nav>
@@ -56,7 +52,7 @@ export default function AutomationSidebar() {
       <div className="hidden border-t border-line px-4 py-4 lg:block">
         <p className="text-[9px] uppercase tracking-[0.16em] text-faint">Workspace</p>
         <p className="mt-2 text-[12px] text-muted">
-          Foundation phase. Scheduling and workflow execution will be added next.
+          Plan topics, generate posters and publish on a schedule.
         </p>
       </div>
     </aside>

@@ -1,14 +1,20 @@
 import 'dotenv/config'
 import { createApp } from './app.js'
 import { shutdownInstagramPublishing } from './services/instagramPublishing.js'
+import { createAutomationService } from './services/automation/service.js'
+import { createAutomationScheduler } from './services/automation/scheduler.js'
+import { shutdownAutomationRenderer } from './services/automation/render.js'
 
-const app = createApp()
+const automationService = createAutomationService()
+const scheduler = createAutomationScheduler({ service: automationService })
+const app = createApp({ automationService })
 
 const port = Number(process.env.PORT) || 5000
 const server = app.listen(port)
 
 server.on('listening', () => {
   console.log(`StoryStudio backend running on http://localhost:${port}`)
+  void scheduler.start()
 })
 
 server.on('error', (error) => {
@@ -29,7 +35,11 @@ async function shutdown() {
   isShuttingDown = true
   server.close()
   server.closeAllConnections?.()
-  await shutdownInstagramPublishing()
+  await Promise.allSettled([
+    scheduler.stop(),
+    shutdownInstagramPublishing(),
+    shutdownAutomationRenderer(),
+  ])
 }
 
 process.once('SIGINT', () => void shutdown())
