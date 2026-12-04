@@ -353,12 +353,13 @@
 .template-gallery-viewport {
   position: absolute;
   inset: 225px 0 118px;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .template-gallery-track {
   position: relative;
-  z-index: 1;
+  z-index: 3;
   display: flex;
   width: max-content;
   align-items: center;
@@ -762,36 +763,6 @@
   color: var(--landing-accent);
 }
 
-@media (max-width: 1100px) {
-  .editor-preview-clip {
-    --preview-scale: 0.68;
-  }
-}
-
-@media (max-width: 1020px) {
-  .editor-preview-clip {
-    --preview-scale: 0.66;
-  }
-}
-
-@media (max-width: 950px) {
-  .editor-preview-clip {
-    --preview-scale: 0.62;
-  }
-}
-
-@media (max-width: 900px) {
-  .editor-preview-clip {
-    --preview-scale: 0.58;
-  }
-}
-
-@media (max-width: 850px) {
-  .editor-preview-clip {
-    --preview-scale: 0.55;
-  }
-}
-
 @media (max-width: 800px) {
   .landing-nav-inner {
     width: calc(100% - 40px);
@@ -980,10 +951,6 @@
     margin-top: 18px;
   }
 
-  .editor-preview-clip {
-    --preview-scale: 0.52;
-  }
-
   .workflow-section {
     padding: 78px 24px 48px;
   }
@@ -1076,17 +1043,7 @@
   }
 
   .editor-preview-clip {
-    --preview-scale: 0.36;
-  }
-
-  .editor-preview-clip {
     border-radius: 9px;
-  }
-
-  @media (max-width: 480px) {
-    .editor-preview-clip {
-      --preview-scale: 0.24;
-    }
   }
 
   .footer-meta {

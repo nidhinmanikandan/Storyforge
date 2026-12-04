@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import IconRail from '../../components/IconRail'
@@ -14,8 +14,23 @@ const noop = () => {}
 
 export default function EditorShowcase() {
   const sectionRef = useRef(null)
+  const previewClipRef = useRef(null)
   const design = defaultDocument
   const selectedLayer = design.layers.find((layer) => layer.type === 'text') || null
+
+  useLayoutEffect(() => {
+    const clip = previewClipRef.current
+    if (!clip) return undefined
+
+    const updateScale = () => {
+      clip.style.setProperty('--preview-scale', String(clip.clientWidth / 1280))
+    }
+    const observer = new ResizeObserver(updateScale)
+    observer.observe(clip)
+    updateScale()
+
+    return () => observer.disconnect()
+  }, [])
 
   useEffect(() => {
     const root = sectionRef.current
@@ -46,7 +61,7 @@ export default function EditorShowcase() {
         <p>Every layer, color and detail stays yours to shape.</p>
       </div>
 
-      <div className="editor-preview-clip">
+      <div ref={previewClipRef} className="editor-preview-clip">
         <div className="editor-preview-shell" aria-label="Read-only preview of the StoryStudio editor" aria-hidden="true" inert>
           <div className="editor-preview-topbar">
             <TopNavbar onPreview={noop} onExport={noop} />
