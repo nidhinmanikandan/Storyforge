@@ -33,6 +33,7 @@ function createFakeService() {
       history: [],
     }),
     getAutomation: async (id) => ({ automation: { id }, jobs: [], history: [] }),
+    getPoster: async (jobId) => Buffer.from(`poster:${jobId}`),
     planTopics: async (body) => ({ config: body, topics: ['One', 'Two'] }),
     createAutomation: async (body, options) => {
       calls.push({ type: 'create', body, options })
@@ -86,6 +87,30 @@ test('automation API returns the dashboard and requires authentication', async (
       const response = await fetch(`${url}/api/automation/dashboard`)
       assert.equal(response.status, 401)
       assert.equal((await response.json()).code, 'AUTH_REQUIRED')
+    },
+  )
+})
+
+test('published poster thumbnails require authentication and return JPEG responses', async () => {
+  await withServer(
+    createApp({ requireAuth: authenticated, automationService: createFakeService() }),
+    async (url) => {
+      const response = await fetch(`${url}/api/automation/posters/job-1`)
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('content-type'), 'image/jpeg')
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
+      assert.equal(await response.text(), 'poster:job-1')
+    },
+  )
+
+  await withServer(
+    createApp({
+      requireAuth: (_req, res) => res.status(401).json({ code: 'AUTH_REQUIRED' }),
+      automationService: createFakeService(),
+    }),
+    async (url) => {
+      const response = await fetch(`${url}/api/automation/posters/job-1`)
+      assert.equal(response.status, 401)
     },
   )
 })

@@ -4,6 +4,13 @@
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
 
+export const INTERVAL_UNITS = ['minutes', 'hours', 'days', 'months']
+
+const UNIT_MS = {
+  minutes: 60 * 1000,
+  hours: 60 * 60 * 1000,
+}
+
 export function isValidTimeZone(timeZone) {
   if (typeof timeZone !== 'string' || !timeZone.trim()) return false
   try {
@@ -96,13 +103,41 @@ export function addDaysToDateString(dateString, days) {
   return date.toISOString().slice(0, 10)
 }
 
-export function todayInTimeZone(timeZone, now = new Date()) {
-  const safeZone = isValidTimeZone(timeZone) ? timeZone : 'UTC'
-  return zonedParts(now, safeZone) && formatDateParts(zonedParts(now, safeZone))
+function daysInMonth(year, monthIndex) {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate()
 }
 
-function formatDateParts(parts) {
+/**
+ * Add calendar months to a date. The anchor day is preserved for every step so
+ * Jan 31 -> Feb 28 -> Mar 31 (and Feb 29 stays the anchor across leap years).
+ */
+export function addMonthsToDateString(dateString, months, anchorDay) {
+  if (!isValidDateString(dateString)) throw new Error('Invalid schedule date.')
+  const [year, month, day] = dateString.split('-').map(Number)
+  const originalDay = Number.isInteger(anchorDay) ? anchorDay : day
+  const totalMonths = year * 12 + (month - 1) + Number(months || 0)
+  const targetYear = Math.floor(totalMonths / 12)
+  const targetMonth = ((totalMonths % 12) + 12) % 12
+  const targetDay = Math.min(originalDay, daysInMonth(targetYear, targetMonth))
+  return `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`
+}
+
+export function formatDateParts(parts) {
   return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
+}
+
+export function formatTimeParts(parts) {
+  return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+}
+
+export function getZonedParts(value, timeZone) {
+  const date = value instanceof Date ? value : new Date(value)
+  return zonedParts(date, timeZone)
+}
+
+export function todayInTimeZone(timeZone, now = new Date()) {
+  const safeZone = isValidTimeZone(timeZone) ? timeZone : 'UTC'
+  return formatDateParts(zonedParts(now, safeZone))
 }
 
 export function formatDateTimeInTimeZone(value, timeZone) {
@@ -120,7 +155,76 @@ export function formatDateTimeInTimeZone(value, timeZone) {
   }).format(date)
 }
 
-export function buildScheduleSlots({ startDate, durationDays, dailyTimes, timeZone, timezone }) {
+export function intervalApproxMs(value, unit) {
+  const amount = Number(value) || 0
+  if (unit === 'minutes' || unit === 'hours') return amount * UNIT_MS[unit]
+  if (unit === 'days') return amount * 24 * 60 * 60 * 1000
+  if (unit === 'months') return amount * 30 * 24 * 60 * 60 * 1000
+  return 0
+}
+
+/**
+ * Build one slot per Story for an interval schedule. The first Story always
+ * lands on the selected start time; subsequent Stories are offset by the
+ * configured interval.
+ *
+ * Minutes and hours are elapsed-time offsets (DST behaves like a real clock).
+ * Days use calendar days and months use calendar months, both preserving the
+ * local wall-clock time. Monthly schedules clamp to the last valid day of a
+ * month but keep the original anchor day for later months.
+ */
+export function buildIntervalScheduleSlots({
+  startDate,
+  startTime,
+  totalStories,
+  intervalValue,
+  intervalUnit,
+  timeZone,
+  timezone,
+}) {
+  const zone = timeZone || timezone
+  if (!isValidDateString(startDate)) throw new Error('Invalid schedule date.')
+  if (!isValidTimeString(startTime)) throw new Error('Invalid schedule time.')
+  if (!isValidTimeZone(zone)) throw new Error('Invalid schedule timezone.')
+  if (!INTERVAL_UNITS.includes(intervalUnit)) throw new Error('Invalid interval unit.')
+
+  const count = Math.max(0, Math.floor(Number(totalStories) || 0))
+  const step = Math.max(1, Math.floor(Number(intervalValue) || 1))
+  const [, , anchorDay] = startDate.split('-').map(Number)
+  const slots = []
+
+  if (intervalUnit === 'minutes' || intervalUnit === 'hours') {
+    const start = zonedDateTimeToUtc(startDate, startTime, zone)
+    const unitMs = UNIT_MS[intervalUnit]
+    for (let index = 0; index < count; index += 1) {
+      const date = new Date(start.getTime() + index * step * unitMs)
+      const parts = zonedParts(date, zone)
+      slots.push({
+        date: formatDateParts(parts),
+        time: formatTimeParts(parts),
+        scheduledAt: date.toISOString(),
+      })
+    }
+    return slots
+  }
+
+  for (let index = 0; index < count; index += 1) {
+    const date =
+      intervalUnit === 'days'
+        ? addDaysToDateString(startDate, index * step)
+        : addMonthsToDateString(startDate, index * step, anchorDay)
+    slots.push({
+      date,
+      time: startTime,
+      scheduledAt: zonedDateTimeToUtc(date, startTime, zone).toISOString(),
+    })
+  }
+  return slots
+}
+
+export function buildScheduleSlots(config = {}) {
+  if (config.scheduleMode === 'interval') return buildIntervalScheduleSlots(config)
+  const { startDate, durationDays, dailyTimes, timeZone, timezone } = config
   const zone = timeZone || timezone
   const slots = []
   for (let day = 0; day < durationDays; day += 1) {

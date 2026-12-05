@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   generateDesignPlan,
+  generateStoryContent,
+  generateStoryTopics,
   sanitizeDesignRequest,
   validateCreativeBrief,
 } from '../services/gemini.js'
@@ -321,6 +323,34 @@ test('temporary Gemini failures retry while permanent failures do not', async ()
   const temporary = clientFor(makeResponse(), { failFirst: true })
   await generateDesignPlan(makeRequest(), { client: temporary, timeoutMs: 1000 })
   assert.equal(temporary.calls.length, 2)
+
+  const contentTemporary = clientFor(
+    {
+      topic: 'unused',
+      category: 'Nature',
+      title: 'Coral reef resilience',
+      description:
+        'Coral reefs support diverse marine life, buffer coastlines, and recover through healthy ecological connections over time.',
+    },
+    { failFirst: true },
+  )
+  const content = await generateStoryContent('Coral reefs', {
+    client: contentTemporary,
+    timeoutMs: 1000,
+  })
+  assert.equal(content.topic, 'Coral reefs')
+  assert.equal(contentTemporary.calls.length, 2)
+
+  const topicTemporary = clientFor(
+    { topics: [{ topic: 'Coral reef migration', angle: 'Seasonal ecosystem change' }] },
+    { failFirst: true },
+  )
+  const topics = await generateStoryTopics(
+    { topic: 'Coral reefs', count: 1 },
+    { client: topicTemporary, timeoutMs: 1000 },
+  )
+  assert.deepEqual(topics, ['Coral reef migration'])
+  assert.equal(topicTemporary.calls.length, 2)
 
   const permanent = clientFor(makeResponse(), { permanentError: true })
   await assert.rejects(

@@ -16,6 +16,12 @@ import {
 } from '../services/automation/topics.js'
 import { createAutomationService } from '../services/automation/service.js'
 
+const STORY_JPEG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x07, 0x80, 0x04, 0x38, 0x03, 0x01, 0x11, 0x00,
+  0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11,
+  0x03, 0x11, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+])
+
 async function tempDir(label) {
   return fsp.mkdtemp(path.join(os.tmpdir(), `storyforge-${label}-`))
 }
@@ -48,8 +54,8 @@ function fakePipeline(calls, { failFirst = false } = {}) {
       design: { layers: [{ id: 'layer' }] },
       summary: { templateId: 'builtin-test' },
       warnings: [],
-      image: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
-      imageBytes: 4,
+      image: STORY_JPEG,
+      imageBytes: STORY_JPEG.length,
       templateId: 'builtin-test',
     }
   }
@@ -293,7 +299,7 @@ test('dry run generates a Story without publishing', async () => {
 
   const result = await service.runNow(created.automation.id, { dryRun: true })
   assert.equal(result.dryRun, true)
-  assert.equal(result.imageBytes, 4)
+  assert.equal(result.imageBytes, STORY_JPEG.length)
   assert.equal(recorder.calls.length, 0)
   assert.equal(pipelineCalls.length, 1)
 })
@@ -367,6 +373,47 @@ test('restart recovery retries interrupted preparation and flags uncertain publi
   assert.equal(uncertain.error.code, 'INSTAGRAM_PUBLISH_RESULT_UNKNOWN')
   assert.ok(missed)
   assert.equal(recorder.calls.length, 0)
+})
+
+test('a validated poster is saved, restored after restart and published unchanged', async () => {
+  const dataDir = await tempDir('saved-poster')
+  const clock = { value: Date.parse('2026-12-04T08:00:00Z') }
+  const recorder = createPublishRecorder()
+  const firstPipelineCalls = []
+  const firstService = createService({
+    dataDir,
+    clock,
+    pipeline: fakePipeline(firstPipelineCalls),
+    publishStory: recorder.publish,
+  })
+  const created = await firstService.createAutomation(CONFIG, {
+    account: ACCOUNT,
+    topics: ['Solar flares', 'Coral reefs', 'Ancient Rome', 'Quantum sensors', 'Urban farming', 'Ocean currents', 'Sea turtles'],
+  })
+  clock.value = Date.parse('2026-12-04T08:56:00Z')
+  assert.equal((await firstService.tick()).status, 'ready')
+  const posterPath = path.join(dataDir, 'posters', `${created.jobs[0].id}.jpg`)
+  assert.deepEqual(await fsp.readFile(posterPath), STORY_JPEG)
+
+  const secondPipelineCalls = []
+  const restarted = createService({
+    dataDir,
+    clock,
+    pipeline: fakePipeline(secondPipelineCalls),
+    publishStory: recorder.publish,
+  })
+  await restarted.recover()
+  const recovered = await restarted.getAutomation(created.automation.id)
+  assert.equal(recovered.jobs[0].status, 'ready')
+  assert.equal(secondPipelineCalls.length, 0)
+
+  clock.value = Date.parse('2026-12-04T09:00:00Z')
+  assert.equal((await restarted.tick()).status, 'published')
+  assert.equal(secondPipelineCalls.length, 0)
+  assert.deepEqual(recorder.calls[0].image, STORY_JPEG)
+  const history = (await restarted.getDashboard()).history.find((entry) => entry.status === 'published')
+  assert.ok(history.posterUrl)
+  assert.deepEqual(await restarted.getPoster(created.jobs[0].id), STORY_JPEG)
 })
 
 test('preparation failures retry with backoff before publishing', async () => {

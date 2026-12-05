@@ -219,17 +219,6 @@ export default function AutomationPage() {
     void runAction(automation, () => automationApi.remove(automation.id))
   }
 
-  function handleRunNow(automation) {
-    if (
-      !window.confirm(
-        `Publish the next pending Story for "${automation.name}" to Instagram now?`,
-      )
-    ) {
-      return
-    }
-    void runAction(automation, () => automationApi.runNow(automation.id, false))
-  }
-
   async function handleSaved() {
     setWizard({ open: false, initial: null })
     setNotice('Automation saved.')
@@ -379,7 +368,6 @@ export default function AutomationPage() {
                   onResume={(automation) =>
                     runAction(automation, () => automationApi.resume(automation.id))
                   }
-                  onRunNow={handleRunNow}
                   onDelete={handleDelete}
                 />
               ) : tab === 'schedule' ? (
@@ -432,6 +420,7 @@ export default function AutomationPage() {
                       <thead className="bg-nav text-[10px] uppercase tracking-[0.12em] text-faint">
                         <tr>
                           <th className="px-4 py-3 font-medium">Story</th>
+                          <th className="px-4 py-3 font-medium">Poster</th>
                           <th className="px-4 py-3 font-medium">Automation</th>
                           <th className="px-4 py-3 font-medium">Result</th>
                           <th className="px-4 py-3 font-medium">When</th>
@@ -441,6 +430,18 @@ export default function AutomationPage() {
                         {history.map((entry) => (
                           <tr key={entry.id} className="border-t border-line">
                             <td className="px-4 py-3 text-ink">{entry.topic}</td>
+                            <td className="px-4 py-2">
+                              {entry.posterUrl ? (
+                                <img
+                                  src={entry.posterUrl}
+                                  alt={`${entry.topic} poster`}
+                                  loading="lazy"
+                                  className="h-20 w-12 rounded-md border border-line bg-card object-cover"
+                                />
+                              ) : (
+                                <span className="text-[10px] text-faint">-</span>
+                              )}
+                            </td>
                             <td className="px-4 py-3 text-muted">{entry.automationName}</td>
                             <td className="px-4 py-3">
                               <span className={`rounded-full border px-2 py-0.5 text-[9px] ${statusClass(entry.status)}`}>

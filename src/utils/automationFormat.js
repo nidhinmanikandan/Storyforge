@@ -32,6 +32,30 @@ export function formatDuration(days) {
   return `${value} ${value === 1 ? 'day' : 'days'}`
 }
 
+export function formatInterval(value, unit) {
+  const amount = Number(value) || 0
+  const labels = { minutes: 'minute', hours: 'hour', days: 'day', months: 'month' }
+  const label = labels[unit] || unit || ''
+  return `${amount} ${amount === 1 ? label : `${label}s`}`.trim()
+}
+
+export function isIntervalAutomation(automation) {
+  return automation?.scheduleMode === 'interval'
+}
+
+export function formatCadence(automation) {
+  if (!automation) return '—'
+  if (isIntervalAutomation(automation)) {
+    return `${automation.totalStories || 0} Stories every ${formatInterval(
+      automation.intervalValue,
+      automation.intervalUnit,
+    )}`
+  }
+  return `${formatDuration(automation.durationDays)} · ${
+    automation.dailyTimes?.join(', ') || '—'
+  }`
+}
+
 export function todayLocalDate() {
   const date = new Date()
   const offset = date.getTimezoneOffset()

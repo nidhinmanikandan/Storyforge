@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Sparkles,
+  Timer,
   Trash2,
   Wand2,
   X,
@@ -17,9 +18,16 @@ import Instagram from '../InstagramIcon'
 import StoryPoster from '../StoryPoster'
 import { builtInTemplates } from '../../data/builtInTemplates'
 import { automationApi } from '../../utils/automationApi'
-import { formatDuration, todayLocalDate } from '../../utils/automationFormat'
+import { formatDateTime, formatDuration, formatInterval, todayLocalDate } from '../../utils/automationFormat'
+import {
+  INTERVAL_UNITS,
+  buildIntervalSchedulePreview,
+  nowInTimeZone,
+} from '../../utils/automationSchedule'
 
 const DURATION_PRESETS = [7, 10, 15, 30]
+const MAX_TOTAL_STORIES = 300
+const MAX_DURATION_DAYS = 365
 const STEPS = [
   { id: 1, label: 'Content' },
   { id: 2, label: 'Design' },
@@ -33,10 +41,16 @@ function defaultForm(timezone) {
   return {
     name: '',
     topic: '',
+    scheduleMode: 'daily',
     durationDays: 7,
+    totalStories: 10,
+    intervalValue: 10,
+    intervalUnit: 'minutes',
+    startMode: 'immediate',
+    startDate: todayLocalDate(),
+    startTime: '09:00',
     designMode: 'auto',
     templateId: '',
-    startDate: todayLocalDate(),
     dailyTimes: ['09:00'],
     timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     activate: true,
@@ -47,10 +61,16 @@ function buildFormFromAutomation(automation, timezone) {
   return {
     name: automation.name || '',
     topic: automation.topic || '',
+    scheduleMode: automation.scheduleMode === 'interval' ? 'interval' : 'daily',
     durationDays: automation.durationDays || 7,
+    totalStories: automation.totalStories || 10,
+    intervalValue: automation.intervalValue || 10,
+    intervalUnit: automation.intervalUnit || 'minutes',
+    startMode: automation.startMode === 'custom' ? 'custom' : 'immediate',
+    startDate: automation.startDate || todayLocalDate(),
+    startTime: automation.startTime || '09:00',
     designMode: automation.designMode === 'fixed' ? 'fixed' : 'auto',
     templateId: automation.templateId || '',
-    startDate: automation.startDate || todayLocalDate(),
     dailyTimes: automation.dailyTimes?.length ? [...automation.dailyTimes] : ['09:00'],
     timezone: automation.timezone || timezone,
     activate: automation.status !== 'paused',
@@ -95,7 +115,37 @@ export default function AutomationWizard({
   const [error, setError] = useState('')
 
   const editing = Boolean(initial)
-  const totalStories = (Number(form.durationDays) || 0) * (form.dailyTimes?.length || 0)
+  const totalStories =
+    form.scheduleMode === 'interval'
+      ? Number(form.totalStories) || 0
+      : (Number(form.durationDays) || 0) * (form.dailyTimes?.length || 0)
+
+  const intervalPreview = useMemo(() => {
+    if (form.scheduleMode !== 'interval') return []
+    const start =
+      form.startMode === 'immediate'
+        ? nowInTimeZone(form.timezone || 'UTC')
+        : { date: form.startDate, time: form.startTime }
+    return buildIntervalSchedulePreview({
+      startDate: start.date,
+      startTime: start.time,
+      totalStories: form.totalStories,
+      intervalValue: form.intervalValue,
+      intervalUnit: form.intervalUnit,
+      timezone: form.timezone,
+    })
+  }, [
+    form.scheduleMode,
+    form.startMode,
+    form.startDate,
+    form.startTime,
+    form.timezone,
+    form.totalStories,
+    form.intervalValue,
+    form.intervalUnit,
+  ])
+
+  const estimatedCompletionAt = intervalPreview.at(-1)?.scheduledAt || null
   const templateList = useMemo(() => templates.slice(0, 6), [templates])
   const timezoneOptions = useMemo(() => {
     try {
@@ -147,13 +197,39 @@ export default function AutomationWizard({
   function validateStep(target) {
     if (target >= 2) {
       if (form.topic.trim().length < 2) return 'Add a topic with at least 2 characters.'
-      if (!DURATION_PRESETS.includes(Number(form.durationDays))) return 'Choose a duration.'
     }
     if (target >= 3) {
       if (form.designMode === 'fixed' && !form.templateId) return 'Choose a template.'
-      if (!form.startDate) return 'Choose a start date.'
-      if (!form.dailyTimes.length) return 'Add at least one daily publishing time.'
       if (!form.timezone.trim()) return 'Choose a timezone.'
+      if (form.scheduleMode === 'interval') {
+        const count = Number(form.totalStories)
+        if (!Number.isInteger(count) || count < 1 || count > MAX_TOTAL_STORIES) {
+          return `Enter a whole number of Stories between 1 and ${MAX_TOTAL_STORIES}.`
+        }
+        const interval = Number(form.intervalValue)
+        if (!Number.isInteger(interval) || interval < 1) {
+          return 'Enter a whole-number publishing interval of at least 1.'
+        }
+        if (!INTERVAL_UNITS.some((unit) => unit.id === form.intervalUnit)) {
+          return 'Choose a publishing interval unit.'
+        }
+        if (form.startMode === 'custom') {
+          if (!form.startDate) return 'Choose a start date.'
+          if (!form.startTime) return 'Choose a start time.'
+        }
+        if (!intervalPreview.length) return 'Check the start time and timezone for this schedule.'
+      } else {
+        const duration = Number(form.durationDays)
+        if (
+          !Number.isInteger(duration) ||
+          duration < 1 ||
+          duration > MAX_DURATION_DAYS
+        ) {
+          return `Choose a duration between 1 and ${MAX_DURATION_DAYS} days.`
+        }
+        if (!form.startDate) return 'Choose a start date.'
+        if (!form.dailyTimes.length) return 'Add at least one daily publishing time.'
+      }
     }
     return ''
   }
@@ -183,6 +259,32 @@ export default function AutomationWizard({
     )
   }
 
+  function schedulePayload() {
+    if (form.scheduleMode === 'interval') {
+      const start =
+        form.startMode === 'immediate'
+          ? nowInTimeZone(form.timezone || 'UTC')
+          : { date: form.startDate, time: form.startTime }
+      return {
+        scheduleMode: 'interval',
+        totalStories: Number(form.totalStories),
+        intervalValue: Number(form.intervalValue),
+        intervalUnit: form.intervalUnit,
+        startMode: form.startMode,
+        startDate: start.date,
+        startTime: start.time,
+        timezone: form.timezone,
+      }
+    }
+    return {
+      scheduleMode: 'daily',
+      durationDays: Number(form.durationDays),
+      dailyTimes: form.dailyTimes,
+      startDate: form.startDate,
+      timezone: form.timezone,
+    }
+  }
+
   async function generatePlan() {
     const message = validateStep(3)
     if (message) {
@@ -196,10 +298,7 @@ export default function AutomationWizard({
       const result = await automationApi.plan({
         name: form.name,
         topic: form.topic,
-        durationDays: Number(form.durationDays),
-        dailyTimes: form.dailyTimes,
-        timezone: form.timezone,
-        startDate: form.startDate,
+        ...schedulePayload(),
         designMode: form.designMode,
         templateId: form.designMode === 'fixed' ? form.templateId : null,
       })
@@ -232,10 +331,7 @@ export default function AutomationWizard({
     const payload = {
       name: form.name,
       topic: form.topic,
-      durationDays: Number(form.durationDays),
-      dailyTimes: form.dailyTimes,
-      timezone: form.timezone,
-      startDate: form.startDate,
+      ...schedulePayload(),
       designMode: form.designMode,
       templateId: form.designMode === 'fixed' ? form.templateId : null,
       activate: form.activate,
@@ -321,27 +417,9 @@ export default function AutomationWizard({
                   Every Story in this automation explores a distinct angle on this topic.
                 </p>
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Duration</p>
-                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {DURATION_PRESETS.map((days) => (
-                    <button
-                      key={days}
-                      type="button"
-                      onClick={() => update({ durationDays: days }, { staleTopics: true })}
-                      className={`rounded-lg border px-3 py-2.5 text-[12px] transition-colors ${
-                        Number(form.durationDays) === days
-                          ? 'border-accent/50 bg-accent/10 text-accent'
-                          : 'border-line bg-card text-muted hover:text-ink'
-                      }`}
-                    >
-                      {formatDuration(days)}
-                    </button>
-                  ))}
-                </div>
-              </div>
               <div className="rounded-xl border border-line bg-card px-4 py-3 text-[12px] text-muted">
-                {totalStories} total Stories will be planned for this automation.
+                Choose how often this automation publishes in the Schedule step. You will plan{' '}
+                {totalStories} distinct {totalStories === 1 ? 'Story' : 'Stories'} before saving.
               </div>
             </div>
           )}
@@ -417,74 +495,356 @@ export default function AutomationWizard({
 
           {step === 3 && (
             <div className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="text-[10px] uppercase tracking-[0.16em] text-faint" htmlFor="automation-start">
-                    Start date
-                  </label>
-                  <input
-                    id="automation-start"
-                    type="date"
-                    value={form.startDate}
-                    min={todayLocalDate()}
-                    onChange={(event) => update({ startDate: event.target.value })}
-                    className={`${fieldClass} mt-2`}
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase tracking-[0.16em] text-faint" htmlFor="automation-timezone">
-                    Timezone
-                  </label>
-                  <input
-                    id="automation-timezone"
-                    value={form.timezone}
-                    list="automation-timezones"
-                    onChange={(event) => update({ timezone: event.target.value })}
-                    className={`${fieldClass} mt-2`}
-                  />
-                  <datalist id="automation-timezones">
-                    {timezoneOptions.map((zone) => (
-                      <option key={zone} value={zone} />
-                    ))}
-                  </datalist>
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Scheduling mode</p>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => update({ scheduleMode: 'daily' }, { staleTopics: true })}
+                    className={`rounded-xl border p-4 text-left transition-colors ${
+                      form.scheduleMode === 'daily'
+                        ? 'border-accent/50 bg-accent/[0.07]'
+                        : 'border-line bg-card hover:border-accent/30'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                      <CalendarClock size={16} strokeWidth={1.9} className="text-accent" />
+                      Daily Schedule
+                    </span>
+                    <span className="mt-2 block text-[11px] leading-5 text-muted">
+                      Preserve one or more fixed daily publishing times across a number of days.
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => update({ scheduleMode: 'interval' }, { staleTopics: true })}
+                    className={`rounded-xl border p-4 text-left transition-colors ${
+                      form.scheduleMode === 'interval'
+                        ? 'border-accent/50 bg-accent/[0.07]'
+                        : 'border-line bg-card hover:border-accent/30'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                      <Timer size={16} strokeWidth={1.9} className="text-accent" />
+                      Interval Schedule
+                    </span>
+                    <span className="mt-2 block text-[11px] leading-5 text-muted">
+                      Publish an exact number of Stories at a custom minute, hour, day or month
+                      interval.
+                    </span>
+                  </button>
                 </div>
               </div>
 
-              <div>
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Daily publishing times</p>
-                  <button
-                    type="button"
-                    onClick={addTime}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-[11px] text-muted hover:text-ink"
-                  >
-                    <Plus size={13} strokeWidth={2.2} />
-                    Add time
-                  </button>
-                </div>
-                <div className="mt-2 space-y-2">
-                  {form.dailyTimes.map((time, index) => (
-                    <div key={`${index}-${time}`} className="flex items-center gap-2">
+              {form.scheduleMode === 'daily' ? (
+                <>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Duration</p>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {DURATION_PRESETS.map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => update({ durationDays: days }, { staleTopics: true })}
+                          className={`rounded-lg border px-3 py-2.5 text-[12px] transition-colors ${
+                            Number(form.durationDays) === days
+                              ? 'border-accent/50 bg-accent/10 text-accent'
+                              : 'border-line bg-card text-muted hover:text-ink'
+                          }`}
+                        >
+                          {formatDuration(days)}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <label
+                        className="text-[11px] text-muted"
+                        htmlFor="automation-custom-duration"
+                      >
+                        Custom duration (days)
+                      </label>
                       <input
-                        type="time"
-                        value={time}
-                        onChange={(event) => updateTime(index, event.target.value)}
-                        className={fieldClass}
-                        aria-label={`Daily time ${index + 1}`}
+                        id="automation-custom-duration"
+                        type="number"
+                        min={1}
+                        max={MAX_DURATION_DAYS}
+                        value={form.durationDays}
+                        onChange={(event) =>
+                          update({ durationDays: event.target.value }, { staleTopics: true })
+                        }
+                        className={`${fieldClass} w-28`}
                       />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="text-[10px] uppercase tracking-[0.16em] text-faint" htmlFor="automation-start">
+                        Start date
+                      </label>
+                      <input
+                        id="automation-start"
+                        type="date"
+                        value={form.startDate}
+                        min={todayLocalDate()}
+                        onChange={(event) => update({ startDate: event.target.value })}
+                        className={`${fieldClass} mt-2`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase tracking-[0.16em] text-faint" htmlFor="automation-timezone">
+                        Timezone
+                      </label>
+                      <input
+                        id="automation-timezone"
+                        value={form.timezone}
+                        list="automation-timezones"
+                        onChange={(event) => update({ timezone: event.target.value })}
+                        className={`${fieldClass} mt-2`}
+                      />
+                      <datalist id="automation-timezones">
+                        {timezoneOptions.map((zone) => (
+                          <option key={zone} value={zone} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Daily publishing times</p>
                       <button
                         type="button"
-                        onClick={() => removeTime(index)}
-                        disabled={form.dailyTimes.length === 1}
-                        aria-label={`Remove time ${time}`}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-muted hover:text-red-300 disabled:opacity-40"
+                        onClick={addTime}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-[11px] text-muted hover:text-ink"
                       >
-                        <Trash2 size={14} strokeWidth={1.9} />
+                        <Plus size={13} strokeWidth={2.2} />
+                        Add time
                       </button>
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div className="mt-2 space-y-2">
+                      {form.dailyTimes.map((time, index) => (
+                        <div key={`${index}-${time}`} className="flex items-center gap-2">
+                          <input
+                            type="time"
+                            value={time}
+                            onChange={(event) => updateTime(index, event.target.value)}
+                            className={fieldClass}
+                            aria-label={`Daily time ${index + 1}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeTime(index)}
+                            disabled={form.dailyTimes.length === 1}
+                            aria-label={`Remove time ${time}`}
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-muted hover:text-red-300 disabled:opacity-40"
+                          >
+                            <Trash2 size={14} strokeWidth={1.9} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        className="text-[10px] uppercase tracking-[0.16em] text-faint"
+                        htmlFor="automation-total-stories"
+                      >
+                        Total number of Stories
+                      </label>
+                      <input
+                        id="automation-total-stories"
+                        type="number"
+                        min={1}
+                        max={MAX_TOTAL_STORIES}
+                        value={form.totalStories}
+                        onChange={(event) =>
+                          update({ totalStories: event.target.value }, { staleTopics: true })
+                        }
+                        className={`${fieldClass} mt-2`}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase tracking-[0.16em] text-faint" htmlFor="automation-timezone">
+                        Timezone
+                      </label>
+                      <input
+                        id="automation-timezone"
+                        value={form.timezone}
+                        list="automation-timezones"
+                        onChange={(event) => update({ timezone: event.target.value })}
+                        className={`${fieldClass} mt-2`}
+                      />
+                      <datalist id="automation-timezones">
+                        {timezoneOptions.map((zone) => (
+                          <option key={zone} value={zone} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label
+                        className="text-[10px] uppercase tracking-[0.16em] text-faint"
+                        htmlFor="automation-interval-value"
+                      >
+                        Publishing interval
+                      </label>
+                      <input
+                        id="automation-interval-value"
+                        type="number"
+                        min={1}
+                        value={form.intervalValue}
+                        onChange={(event) => update({ intervalValue: event.target.value })}
+                        className={`${fieldClass} mt-2`}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="text-[10px] uppercase tracking-[0.16em] text-faint"
+                        htmlFor="automation-interval-unit"
+                      >
+                        Interval unit
+                      </label>
+                      <select
+                        id="automation-interval-unit"
+                        value={form.intervalUnit}
+                        onChange={(event) => update({ intervalUnit: event.target.value })}
+                        className={`${fieldClass} mt-2`}
+                      >
+                        {INTERVAL_UNITS.map((unit) => (
+                          <option key={unit.id} value={unit.id}>
+                            {unit.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Start</p>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => update({ startMode: 'immediate' })}
+                        className={`rounded-lg border px-3 py-2.5 text-left text-[12px] transition-colors ${
+                          form.startMode === 'immediate'
+                            ? 'border-accent/50 bg-accent/10 text-accent'
+                            : 'border-line bg-card text-muted hover:text-ink'
+                        }`}
+                      >
+                        <span className="block text-ink">Start immediately</span>
+                        <span className="mt-1 block text-[10px] text-muted">
+                          The first Story is scheduled as soon as the automation is saved.
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => update({ startMode: 'custom' })}
+                        className={`rounded-lg border px-3 py-2.5 text-left text-[12px] transition-colors ${
+                          form.startMode === 'custom'
+                            ? 'border-accent/50 bg-accent/10 text-accent'
+                            : 'border-line bg-card text-muted hover:text-ink'
+                        }`}
+                      >
+                        <span className="block text-ink">Custom start</span>
+                        <span className="mt-1 block text-[10px] text-muted">
+                          Choose an exact start date and time in the selected timezone.
+                        </span>
+                      </button>
+                    </div>
+                    {form.startMode === 'custom' && (
+                      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label
+                            className="text-[10px] uppercase tracking-[0.16em] text-faint"
+                            htmlFor="automation-interval-start"
+                          >
+                            Start date
+                          </label>
+                          <input
+                            id="automation-interval-start"
+                            type="date"
+                            value={form.startDate}
+                            min={todayLocalDate()}
+                            onChange={(event) => update({ startDate: event.target.value })}
+                            className={`${fieldClass} mt-2`}
+                          />
+                        </div>
+                        <div>
+                          <label
+                            className="text-[10px] uppercase tracking-[0.16em] text-faint"
+                            htmlFor="automation-interval-start-time"
+                          >
+                            Start time
+                          </label>
+                          <input
+                            id="automation-interval-start-time"
+                            type="time"
+                            value={form.startTime}
+                            onChange={(event) => update({ startTime: event.target.value })}
+                            className={`${fieldClass} mt-2`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid gap-3 rounded-xl border border-line bg-card px-4 py-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-[9px] uppercase tracking-[0.14em] text-faint">First Story</p>
+                      <p className="mt-1 text-[12px] text-ink">
+                        {formatDateTime(intervalPreview[0]?.scheduledAt, form.timezone)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[9px] uppercase tracking-[0.14em] text-faint">
+                        Estimated completion
+                      </p>
+                      <p className="mt-1 text-[12px] text-ink">
+                        {formatDateTime(estimatedCompletionAt, form.timezone)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-line bg-card p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-[12px] font-medium text-ink">
+                          Preview of scheduled publications
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted">
+                          {totalStories} Stories · {formatInterval(form.intervalValue, form.intervalUnit)}{' '}
+                          apart
+                        </p>
+                      </div>
+                    </div>
+                    <ol className="mt-3 max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                      {intervalPreview.map((slot, index) => (
+                        <li
+                          key={`${index}-${slot.scheduledAt}`}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-line bg-panel px-3 py-2 text-[11px]"
+                        >
+                          <span className="text-faint">Story {index + 1}</span>
+                          <span className="text-ink">
+                            {formatDateTime(slot.scheduledAt, form.timezone)}
+                          </span>
+                        </li>
+                      ))}
+                      {!intervalPreview.length && (
+                        <li className="rounded-lg border border-line bg-panel px-3 py-2 text-[11px] text-muted">
+                          Choose a valid start and interval to preview the schedule.
+                        </li>
+                      )}
+                    </ol>
+                  </div>
+                </>
+              )}
 
               <div className="grid gap-3 rounded-xl border border-line bg-card px-4 py-3 sm:grid-cols-2">
                 <div className="flex items-center gap-2.5">
@@ -504,7 +864,12 @@ export default function AutomationWizard({
                   <div>
                     <p className="text-[9px] uppercase tracking-[0.14em] text-faint">Schedule</p>
                     <p className="text-[12px] text-ink">
-                      {formatDuration(form.durationDays)} · {totalStories} Stories
+                      {form.scheduleMode === 'interval'
+                        ? `${totalStories} Stories · ${formatInterval(
+                            form.intervalValue,
+                            form.intervalUnit,
+                          )} apart`
+                        : `${formatDuration(form.durationDays)} · ${totalStories} Stories`}
                     </p>
                   </div>
                 </div>
@@ -539,7 +904,7 @@ export default function AutomationWizard({
 
                 {planStale && topics.length > 0 && (
                   <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                    The topic, duration or daily times changed. Regenerate the plan before saving.
+                    The topic or scheduled Story count changed. Regenerate the plan before saving.
                   </p>
                 )}
                 {planError && (

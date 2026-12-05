@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -14,8 +15,9 @@ import {
 import { createAutomationCredentialResolver } from './credentials.js'
 import { createAutomationStorage } from './jsonStore.js'
 import { createStoryPipeline } from './pipeline.js'
-import { buildScheduleSlots, computeBackoffMs } from './time.js'
+import { buildScheduleSlots, computeBackoffMs, intervalApproxMs } from './time.js'
 import { planDistinctTopics, validateTopicPlan } from './topics.js'
+import { validateStoryJpeg } from '../storyImage.js'
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -85,6 +87,10 @@ function addHistory(draft, job, automation, status, atMs, extra = {}) {
     scheduledAt: job.scheduledAt,
     status,
     at: iso(atMs),
+    posterUrl:
+      status === 'published' && job.posterSha256
+        ? `/api/automation/posters/${encodeURIComponent(job.id)}?v=${job.posterSha256}`
+        : null,
     ...extra,
   })
   if (draft.history.length > HISTORY_LIMIT) {
@@ -138,6 +144,47 @@ function refreshAll(draft) {
   draft.automations.forEach((automation) => refreshAutomation(automation, draft.jobs))
 }
 
+function prepareLeadFor(config, fallbackMs) {
+  if (config.scheduleMode !== 'interval') return fallbackMs
+  const intervalMs = intervalApproxMs(config.intervalValue, config.intervalUnit)
+  if (!intervalMs) return fallbackMs
+  // Short cadences need a proportionally shorter head start. Very long
+  // intervals keep the standard lead window.
+  return Math.max(1_000, Math.min(fallbackMs, Math.floor(intervalMs / 2)))
+}
+
+function scheduleFields(config, slots) {
+  const estimatedCompletionAt = slots.at(-1)?.scheduledAt || null
+  if (config.scheduleMode === 'interval') {
+    return {
+      scheduleMode: 'interval',
+      durationDays: null,
+      dailyTimes: [],
+      intervalValue: config.intervalValue,
+      intervalUnit: config.intervalUnit,
+      startMode: config.startMode,
+      startDate: config.startDate,
+      startTime: config.startTime,
+      timezone: config.timezone,
+      totalStories: config.totalStories,
+      estimatedCompletionAt,
+    }
+  }
+  return {
+    scheduleMode: 'daily',
+    durationDays: config.durationDays,
+    dailyTimes: config.dailyTimes,
+    intervalValue: null,
+    intervalUnit: null,
+    startMode: null,
+    startTime: null,
+    startDate: config.startDate,
+    timezone: config.timezone,
+    totalStories: config.totalStories,
+    estimatedCompletionAt,
+  }
+}
+
 function buildJobs({ automation, config, topics, nowMs, graceMs, maxAttempts }) {
   const slots = buildScheduleSlots(config)
   const jobs = []
@@ -183,7 +230,7 @@ function buildJobs({ automation, config, topics, nowMs, graceMs, maxAttempts }) 
     }
   })
 
-  return { jobs, missedHistory }
+  return { jobs, missedHistory, slots }
 }
 
 export function createAutomationService({
@@ -217,6 +264,55 @@ export function createAutomationService({
   let queue = Promise.resolve()
   let initialized = null
   const preparedImages = new Map()
+  const posterDirectory = path.join(storage.dataDir || dataDir, 'posters')
+
+  function posterPath(jobId) {
+    if (typeof jobId !== 'string' || !/^[0-9a-f-]{36}$/i.test(jobId)) {
+      throw automationError('The poster job identifier is invalid.', 400, 'INVALID_POSTER_ID')
+    }
+    return path.join(posterDirectory, `${jobId}.jpg`)
+  }
+
+  async function savePoster(jobId, image) {
+    validateStoryJpeg(image)
+    const target = posterPath(jobId)
+    const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`
+    await fs.mkdir(posterDirectory, { recursive: true })
+    try {
+      await fs.writeFile(temporary, image, { flag: 'wx' })
+      await fs.rename(temporary, target)
+    } finally {
+      await fs.rm(temporary, { force: true }).catch(() => {})
+    }
+    return createHash('sha256').update(image).digest('hex')
+  }
+
+  async function loadPreparedImage(job) {
+    if (!job?.posterSha256) return null
+    let image
+    try {
+      image = await fs.readFile(posterPath(job.id))
+    } catch (error) {
+      if (error?.code === 'ENOENT') return null
+      throw error
+    }
+    try {
+      validateStoryJpeg(image)
+    } catch (error) {
+      if (error?.code === 'INVALID_STORY_IMAGE') return null
+      throw error
+    }
+    const digest = createHash('sha256').update(image).digest('hex')
+    if (digest !== job.posterSha256) return null
+    const prepared = {
+      image,
+      imageBytes: image.length,
+      imageSha256: digest,
+      preparedAt: job.preparedAt || null,
+    }
+    preparedImages.set(`${job.automationId}:${job.id}`, prepared)
+    return prepared
+  }
 
   function exclusive(operation) {
     const run = queue.then(operation, operation)
@@ -281,13 +377,8 @@ export function createAutomationService({
         id: `aut_${randomUUID()}`,
         name: config.name,
         topic: config.topic,
-        durationDays: config.durationDays,
-        dailyTimes: config.dailyTimes,
-        timezone: config.timezone,
-        startDate: config.startDate,
         designMode: config.designMode,
         templateId: config.templateId,
-        totalStories: config.totalStories,
         contentPlan: finalTopics.map((topic, index) => ({
           id: `topic_${randomUUID()}`,
           index,
@@ -295,11 +386,12 @@ export function createAutomationService({
         })),
         account: safeAccount,
         status: activate ? 'active' : 'paused',
+        prepareLeadMs: prepareLeadFor(config, prepareLeadMs),
         createdAt: iso(timestamp),
         updatedAt: iso(timestamp),
       }
 
-      const { jobs, missedHistory } = buildJobs({
+      const { jobs, missedHistory, slots } = buildJobs({
         automation,
         config,
         topics: finalTopics,
@@ -307,6 +399,7 @@ export function createAutomationService({
         graceMs,
         maxAttempts,
       })
+      Object.assign(automation, scheduleFields(config, slots))
 
       const draft = await snapshot()
       draft.automations.push(automation)
@@ -364,13 +457,8 @@ export function createAutomationService({
       Object.assign(automation, {
         name: config.name,
         topic: config.topic,
-        durationDays: config.durationDays,
-        dailyTimes: config.dailyTimes,
-        timezone: config.timezone,
-        startDate: config.startDate,
         designMode: config.designMode,
         templateId: config.templateId,
-        totalStories: config.totalStories,
         contentPlan: finalTopics.map((topic, planIndex) => ({
           id: `topic_${randomUUID()}`,
           index: planIndex,
@@ -383,6 +471,7 @@ export function createAutomationService({
             : automation.status === 'paused'
               ? 'paused'
               : 'active',
+        prepareLeadMs: prepareLeadFor(config, prepareLeadMs),
         updatedAt: iso(timestamp),
         completedAt: null,
       })
@@ -394,7 +483,7 @@ export function createAutomationService({
         if (key.startsWith(`${automationId}:`)) preparedImages.delete(key)
       }
 
-      const { jobs, missedHistory } = buildJobs({
+      const { jobs, missedHistory, slots } = buildJobs({
         automation,
         config,
         topics: finalTopics,
@@ -402,6 +491,7 @@ export function createAutomationService({
         graceMs,
         maxAttempts,
       })
+      Object.assign(automation, scheduleFields(config, slots))
       draft.jobs.push(...jobs)
       draft.history.push(...missedHistory)
       refreshAutomation(automation, draft.jobs)
@@ -492,33 +582,56 @@ export function createAutomationService({
     job.status = 'preparing'
     job.prepareAttempts = (job.prepareAttempts || 0) + 1
     job.updatedAt = iso(timestamp)
+    job.posterSha256 = null
+    job.imageBytes = null
+    preparedImages.delete(`${job.automationId}:${job.id}`)
     await persist(draft)
 
     try {
       const result = await storyPipeline({
         topic: job.topic,
         config: automation,
+        variationSeed: job.planIndex,
       })
+      if (
+        result?.content?.topic !== job.topic ||
+        typeof result.content.title !== 'string' ||
+        !result.content.title.trim() ||
+        typeof result.content.description !== 'string' ||
+        !result.content.description.trim()
+      ) {
+        const error = new Error('The prepared poster content does not match its scheduled topic.')
+        error.code = 'AUTOMATION_POSTER_CONTENT_MISMATCH'
+        throw error
+      }
+      const image = validateStoryJpeg(result.image)
+      const imageSha256 = await savePoster(job.id, image)
       preparedImages.set(`${job.automationId}:${job.id}`, {
-        image: result.image,
-        imageBytes: result.imageBytes,
+        image,
+        imageBytes: image.length,
+        imageSha256,
         preparedAt: iso(now()),
         content: result.content,
         summary: result.summary,
       })
       job.status = 'ready'
       job.preparedAt = iso(now())
-      job.imageBytes = result.imageBytes
+      job.imageBytes = image.length
+      job.posterSha256 = imageSha256
       job.contentTitle = result.content?.title || null
       job.templateId = result.templateId || null
       job.updatedAt = job.preparedAt
       job.nextAttemptAt = null
       job.error = null
       await persist(draft)
-      safeLog(logger, 'story prepared', {
+      safeLog(logger, 'story content generated and rendered', {
         automationId: automation.id,
         jobId: job.id,
-        imageBytes: result.imageBytes,
+        topic: job.topic,
+        title: result.content?.title || null,
+        imageBytes: image.length,
+        imageSha256,
+        templateId: result.templateId || null,
       })
       return result
     } catch (error) {
@@ -526,6 +639,8 @@ export function createAutomationService({
       job.attempts = attempts
       job.error = errorDetails(error)
       job.updatedAt = iso(now())
+      job.posterSha256 = null
+      job.imageBytes = null
       if (error?.reconnectRequired) job.needsReconnect = true
       preparedImages.delete(`${job.automationId}:${job.id}`)
 
@@ -552,11 +667,11 @@ export function createAutomationService({
   }
 
   async function publishJob(draft, job, automation) {
-    let prepared = preparedImages.get(`${job.automationId}:${job.id}`)
+    let prepared = await loadPreparedImage(job)
     if (!prepared) {
       const result = await prepareJob(draft, job, automation)
       if (!result) return false
-      prepared = preparedImages.get(`${job.automationId}:${job.id}`)
+      prepared = await loadPreparedImage(job)
     }
     if (!prepared) return false
 
@@ -582,11 +697,15 @@ export function createAutomationService({
       preparedImages.delete(`${job.automationId}:${job.id}`)
       addHistory(draft, job, automation, 'published', publishedAt, {
         mediaId: job.mediaId,
+        posterSha256: job.posterSha256,
       })
       await persist(draft)
-      safeLog(logger, 'story published', {
+      safeLog(logger, 'story published successfully', {
         automationId: automation.id,
         jobId: job.id,
+        topic: job.topic,
+        scheduledAt: job.scheduledAt,
+        publishedAt: job.publishedAt,
         mediaId: job.mediaId,
       })
       return true
@@ -625,9 +744,11 @@ export function createAutomationService({
       safeLog(logger, 'story publishing failed', {
         automationId: automation.id,
         jobId: job.id,
+        topic: job.topic,
         code: job.error.code,
         attempt: attempts,
         uncertain,
+        status: job.status,
       })
       return false
     }
@@ -635,6 +756,7 @@ export function createAutomationService({
 
   async function recover() {
     return exclusive(async () => {
+      preparedImages.clear()
       const draft = await snapshot()
       const timestamp = now()
       let changed = false
@@ -666,21 +788,48 @@ export function createAutomationService({
           })
           changed = true
         } else if (job.status === 'ready') {
-          job.status = 'pending'
-          job.nextAttemptAt = iso(timestamp)
-          job.updatedAt = iso(timestamp)
-          job.error = {
-            code: 'AUTOMATION_PREPARED_IMAGE_LOST',
-            message: 'The prepared image was lost on restart and will be generated again.',
+          const prepared = await loadPreparedImage(job)
+          if (!prepared) {
+            job.status = 'pending'
+            job.nextAttemptAt = iso(timestamp)
+            job.updatedAt = iso(timestamp)
+            job.error = {
+              code: 'AUTOMATION_PREPARED_IMAGE_LOST',
+              message: 'The saved poster was missing or invalid after restart and will be generated again.',
+            }
+            job.posterSha256 = null
+            job.imageBytes = null
+            changed = true
           }
-          changed = true
         }
+      }
+
+      // On restart, never publish a backlog all at once. Any pending/ready job
+      // whose scheduled time has already passed is marked missed; future jobs
+      // continue normally.
+      for (const job of draft.jobs) {
+        if (job.status !== 'pending' && job.status !== 'ready') continue
+        if (jobTime(job) >= timestamp) continue
+        const automation = draft.automations.find((item) => item.id === job.automationId)
+        job.status = 'missed'
+        job.nextAttemptAt = null
+        job.updatedAt = iso(timestamp)
+        job.error = {
+          code: 'AUTOMATION_JOB_MISSED_ON_RESTART',
+          message:
+            'The scheduled time passed while the backend was unavailable. The job was skipped to avoid publishing a backlog.',
+        }
+        preparedImages.delete(`${job.automationId}:${job.id}`)
+        addHistory(draft, job, automation, 'missed', timestamp, {
+          errorCode: job.error.code,
+          errorMessage: job.error.message,
+        })
+        changed = true
       }
 
       if (markExpiredJobs(draft, timestamp)) changed = true
       refreshAll(draft)
       if (changed) await storage.mutate(() => draft)
-      preparedImages.clear()
       return { recovered: changed }
     })
   }
@@ -702,14 +851,27 @@ export function createAutomationService({
       let changed = markExpiredJobs(draft, timestamp)
       if (changed) await persist(draft)
 
-      const activeAutomationIds = new Set(
-        draft.automations.filter((item) => item.status === 'active').map((item) => item.id),
+      const activeAutomations = new Map(
+        draft.automations
+          .filter((item) => item.status === 'active')
+          .map((item) => [item.id, item]),
+      )
+      // A job that is already preparing or publishing must never be overlapped
+      // by the next Story in the same automation.
+      const busyAutomationIds = new Set(
+        draft.jobs
+          .filter((job) => job.status === 'preparing' || job.status === 'publishing')
+          .map((job) => job.automationId),
       )
       const candidates = sortJobs(
         draft.jobs.filter((job) => {
-          if (!activeAutomationIds.has(job.automationId)) return false
+          const automation = activeAutomations.get(job.automationId)
+          if (!automation) return false
+          if (busyAutomationIds.has(job.automationId)) return false
           if (job.status !== 'pending' && job.status !== 'ready') return false
-          if (jobTime(job) > timestamp + prepareLeadMs) return false
+          const lead = Number(automation.prepareLeadMs)
+          const effectiveLead = Number.isFinite(lead) && lead > 0 ? lead : prepareLeadMs
+          if (jobTime(job) > timestamp + effectiveLead) return false
           const retryAt = job.nextAttemptAt ? Date.parse(job.nextAttemptAt) : 0
           return !Number.isFinite(retryAt) || retryAt <= timestamp
         }),
@@ -719,6 +881,14 @@ export function createAutomationService({
       if (!job) return { processed: false }
       const automation = draft.automations.find((item) => item.id === job.automationId)
       if (!automation) return { processed: false }
+
+      safeLog(logger, 'scheduler picked due job', {
+        automationId: automation.id,
+        jobId: job.id,
+        topic: job.topic,
+        scheduledAt: job.scheduledAt,
+        status: job.status,
+      })
 
       if (jobTime(job) < timestamp - graceMs) {
         job.status = 'missed'
@@ -731,13 +901,13 @@ export function createAutomationService({
         return { processed: true, status: 'missed', job }
       }
 
-      let prepared = preparedImages.get(`${job.automationId}:${job.id}`)
+      let prepared = await loadPreparedImage(job)
       if (!prepared) {
         const result = await prepareJob(draft, job, automation)
         if (!result) {
           return { processed: true, status: job.status, job }
         }
-        prepared = preparedImages.get(`${job.automationId}:${job.id}`)
+        prepared = await loadPreparedImage(job)
       }
 
       if (!prepared) return { processed: true, status: job.status, job }
@@ -792,7 +962,7 @@ export function createAutomationService({
         }
       }
 
-      let prepared = preparedImages.get(`${automationId}:${next.id}`)
+      let prepared = await loadPreparedImage(next)
       if (!prepared) {
         const result = await prepareJob(draft, next, automation)
         if (!result) {
@@ -802,7 +972,7 @@ export function createAutomationService({
             automation: decorateAutomation(automation, draft.jobs),
           }
         }
-        prepared = preparedImages.get(`${automationId}:${next.id}`)
+        prepared = await loadPreparedImage(next)
       }
       if (prepared) await publishJob(draft, next, automation)
       return {
@@ -854,6 +1024,34 @@ export function createAutomationService({
     })
   }
 
+  async function getPoster(jobId) {
+    return exclusive(async () => {
+      const { history } = await snapshot()
+      const entry = history.find(
+        (item) => item.jobId === jobId && item.status === 'published' && item.posterSha256,
+      )
+      if (!entry) {
+        throw automationError('Published poster not found.', 404, 'POSTER_NOT_FOUND')
+      }
+
+      let image
+      try {
+        image = await fs.readFile(posterPath(jobId))
+      } catch (error) {
+        if (error?.code === 'ENOENT') {
+          throw automationError('Published poster not found.', 404, 'POSTER_NOT_FOUND')
+        }
+        throw error
+      }
+      validateStoryJpeg(image)
+      const digest = createHash('sha256').update(image).digest('hex')
+      if (digest !== entry.posterSha256) {
+        throw automationError('Published poster failed its integrity check.', 409, 'POSTER_INTEGRITY_FAILED')
+      }
+      return image
+    })
+  }
+
   async function shutdown() {
     await queue.catch(() => {})
     preparedImages.clear()
@@ -873,6 +1071,7 @@ export function createAutomationService({
     runNow,
     getDashboard,
     getAutomation,
+    getPoster,
     shutdown,
   }
 }

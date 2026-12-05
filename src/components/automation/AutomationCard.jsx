@@ -4,14 +4,13 @@ import {
   Pause,
   Pencil,
   Play,
-  Send,
   Trash2,
 } from 'lucide-react'
 import AccountAvatar from '../AccountAvatar'
 import Instagram from '../InstagramIcon'
 import {
+  formatCadence,
   formatDateTime,
-  formatDuration,
   statusClass,
   statusLabel,
 } from '../../utils/automationFormat'
@@ -42,7 +41,6 @@ export default function AutomationCard({
   onEdit,
   onPause,
   onResume,
-  onRunNow,
   onDelete,
 }) {
   const total = Number(automation.totalStories) || 0
@@ -102,9 +100,7 @@ export default function AutomationCard({
           </span>
           <div className="min-w-0">
             <p className="text-[9px] uppercase tracking-[0.14em] text-faint">Cadence</p>
-            <p className="truncate text-[12px] text-ink">
-              {formatDuration(automation.durationDays)} · {automation.dailyTimes?.join(', ') || '—'}
-            </p>
+            <p className="truncate text-[12px] text-ink">{formatCadence(automation)}</p>
           </div>
         </div>
       </div>
@@ -125,15 +121,6 @@ export default function AutomationCard({
         <p className="text-[11px] text-muted">
           Next publish: <span className="text-ink">{formatDateTime(automation.nextRunAt, automation.timezone)}</span>
         </p>
-        <button
-          type="button"
-          onClick={onRunNow}
-          disabled={busy || paused || completed}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-card px-2.5 text-[11px] text-muted transition-colors hover:border-accent/40 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Send size={12} strokeWidth={1.9} />
-          Run now
-        </button>
       </div>
     </article>
   )

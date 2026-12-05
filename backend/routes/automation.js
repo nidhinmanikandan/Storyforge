@@ -1,6 +1,6 @@
 import express from 'express'
 import { automationError, TEMPLATE_IDS } from '../services/automation/config.js'
-import { registerAutomationCredentials } from '../services/automation/credentials.js'
+import { registerAutomationCredentialsAsync } from '../services/automation/credentials.js'
 import {
   createAutomationService,
   PREPARE_LEAD_MS,
@@ -35,10 +35,11 @@ export function createAutomationRouter({
 
   router.use(guard)
   router.use((req, _res, next) => {
-    // Keep credentials in process memory only, never on disk. This lets the
-    // background scheduler publish with the account used in this session.
-    registerAutomationCredentials(req.instagram)
-    return next()
+    // Persist credentials server-side (without tokens in automation JSON) so the
+    // background scheduler can publish after restarts/browser close.
+    void registerAutomationCredentialsAsync(req.instagram)
+      .catch(() => {})
+      .finally(() => next())
   })
 
   router.get('/context', (_req, res) => {
@@ -47,6 +48,24 @@ export function createAutomationRouter({
       prepareLeadMinutes: Math.round(PREPARE_LEAD_MS / 60000),
       templateIds: [...TEMPLATE_IDS],
     })
+  })
+
+  router.get('/posters/:jobId', async (req, res) => {
+    try {
+      const image = await service.getPoster(req.params.jobId)
+      res.set({
+        'Cache-Control': 'private, no-store',
+        'Content-Type': 'image/jpeg',
+        'Content-Length': String(image.length),
+        'X-Content-Type-Options': 'nosniff',
+      })
+      return res.status(200).send(image)
+    } catch (error) {
+      return res.status(errorStatus(error)).json({
+        error: error.message || 'Could not load this poster.',
+        code: error.code || 'POSTER_LOAD_FAILED',
+      })
+    }
   })
 
   router.get('/dashboard', async (_req, res) => {

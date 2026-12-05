@@ -205,6 +205,8 @@ export function applyIntelligentDesign({
   })
 
   if (validation.errors.length) {
+    console.log('DEBUG_DESIGN_ERRORS', JSON.stringify(validation.errors))
+    console.log('DEBUG_LAYERS', JSON.stringify(next.layers.filter((layer) => layer.type === 'text' || layer.role === 'illustration').map((layer) => ({ name: layer.name, role: layer.role, type: layer.type, x: layer.x, y: layer.y, w: layer.width, h: layer.height, text: String(layer.text || '').slice(0, 25) }))))
     warnings.push(...validation.errors)
     // A hard failure outranks score: prefer the last known-good document.
     const stagedValidation = validateDesign({

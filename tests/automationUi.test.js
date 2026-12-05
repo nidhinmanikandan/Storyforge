@@ -44,6 +44,33 @@ test('automation wizard covers content, design, schedule and plan editing', () =
   assert.match(wizard, /timezone/)
 })
 
+test('automation wizard offers daily and interval schedule modes with interval preview', () => {
+  const wizard = readSource('../src/components/automation/AutomationWizard.jsx')
+
+  assert.match(wizard, /Daily Schedule/)
+  assert.match(wizard, /Interval Schedule/)
+  assert.match(wizard, /scheduleMode/)
+  assert.match(wizard, /Total number of Stories/)
+  assert.match(wizard, /Publishing interval/)
+  assert.match(wizard, /Interval unit/)
+  assert.match(wizard, /Start immediately/)
+  assert.match(wizard, /Custom start/)
+  assert.match(wizard, /Estimated completion/)
+  assert.match(wizard, /Preview of scheduled publications/)
+  assert.match(wizard, /automation-custom-duration/)
+  assert.match(wizard, /intervalPreview/)
+})
+
+test('interval scheduling helpers mirror the backend calendar rules', () => {
+  const schedule = readSource('../src/utils/automationSchedule.js')
+  const card = readSource('../src/components/automation/AutomationCard.jsx')
+
+  assert.match(schedule, /addMonthsToDateString/)
+  assert.match(schedule, /buildIntervalSchedulePreview/)
+  assert.match(schedule, /'months'/)
+  assert.match(card, /formatCadence/)
+})
+
 test('automation navigation contains the required sidebar destinations', () => {
   const sidebar = readSource('../src/components/automation/AutomationSidebar.jsx')
 

@@ -9,7 +9,6 @@ export default function WorkflowList({
   onEdit,
   onPause,
   onResume,
-  onRunNow,
   onDelete,
 }) {
   if (workflows.length === 0) {
@@ -48,7 +47,6 @@ export default function WorkflowList({
           onEdit={() => onEdit?.(automation)}
           onPause={() => onPause?.(automation)}
           onResume={() => onResume?.(automation)}
-          onRunNow={() => onRunNow?.(automation)}
           onDelete={() => onDelete?.(automation)}
         />
       ))}

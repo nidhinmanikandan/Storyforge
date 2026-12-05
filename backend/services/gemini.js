@@ -727,6 +727,27 @@ function boundedSleep(ms, signal) {
   })
 }
 
+async function callWithRetry(factory, { signal, deadline }) {
+  let lastError
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    if (signal.aborted) throw abortFailure(signal)
+    try {
+      return await runWithSignal(factory, signal)
+    } catch (error) {
+      if (signal.aborted) throw abortFailure(signal)
+      lastError = error
+      if (!isTemporaryError(error) || attempt === MAX_ATTEMPTS - 1) throw error
+      const wait = Math.min(
+        RETRY_BASE_MS * 2 ** attempt,
+        Math.max(0, deadline - Date.now() - 50),
+      )
+      if (wait <= 0) throw error
+      await boundedSleep(wait, signal)
+    }
+  }
+  throw lastError || fail('Gemini request failed.')
+}
+
 function resolveClient(options) {
   return options.client || genAI
 }
@@ -811,7 +832,7 @@ export async function generateDesignPlan(rawRequest, options = {}) {
           message: error.message,
         })
         if (!isTemporaryError(error) || attempt === MAX_ATTEMPTS - 1) break
-        const wait = Math.min(RETRY_BASE_MS * (attempt + 1), Math.max(0, deadline - Date.now() - 50))
+        const wait = Math.min(RETRY_BASE_MS * 2 ** attempt, Math.max(0, deadline - Date.now() - 50))
         if (wait <= 0) break
         await boundedSleep(wait, signal)
       }
@@ -861,9 +882,10 @@ export async function generateStoryContent(topic, options = {}) {
   ].join('\n')
 
   const timeoutMs = resolveTimeout(options)
+  const deadline = Date.now() + timeoutMs
   const { signal, cleanup } = createDeadlineSignal(options.signal, timeoutMs)
   try {
-    const response = await runWithSignal(
+    const response = await callWithRetry(
       () =>
         callGenerateContent(client, {
           model: options.model || model,
@@ -872,10 +894,10 @@ export async function generateStoryContent(topic, options = {}) {
             responseMimeType: 'application/json',
             responseSchema: storySchema,
             abortSignal: signal,
-            httpOptions: { timeout: timeoutMs },
+            httpOptions: { timeout: Math.max(1, deadline - Date.now()) },
           },
         }),
-      signal,
+      { signal, deadline },
     )
     const text = response?.text?.trim()
     if (!text) throw fail('Gemini returned an empty response.', 502, 'EMPTY_GEMINI_RESPONSE')
@@ -947,9 +969,10 @@ export async function generateStoryTopics(
   ].join('\n')
 
   const timeoutMs = resolveTimeout(options)
+  const deadline = Date.now() + timeoutMs
   const { signal, cleanup } = createDeadlineSignal(options.signal, timeoutMs)
   try {
-    const response = await runWithSignal(
+    const response = await callWithRetry(
       () =>
         callGenerateContent(client, {
           model: options.model || model,
@@ -958,10 +981,10 @@ export async function generateStoryTopics(
             responseMimeType: 'application/json',
             responseSchema: storyTopicsSchema,
             abortSignal: signal,
-            httpOptions: { timeout: timeoutMs },
+            httpOptions: { timeout: Math.max(1, deadline - Date.now()) },
           },
         }),
-      signal,
+      { signal, deadline },
     )
     const text = response?.text?.trim()
     if (!text) throw fail('Gemini returned empty Story topics.', 502, 'EMPTY_GEMINI_RESPONSE')

@@ -79,9 +79,10 @@ export class JsonFileStore {
       const result = await mutator(draft)
       const next = result === undefined ? draft : result
       validateFile(this.name, next)
-      await writeAtomically(this.filePath, next)
-      this.value = next
-      return clone(next)
+      const committed = clone(next)
+      await writeAtomically(this.filePath, committed)
+      this.value = committed
+      return clone(committed)
     })
     this.queue = operation.catch(() => {})
     return operation
