@@ -438,7 +438,7 @@ export default function AutomationWizard({
                 >
                   <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
                     <Wand2 size={16} strokeWidth={1.9} className="text-accent" />
-                    Intelligent design
+                    Automatic AI Design (default)
                   </span>
                   <span className="mt-2 block text-[11px] leading-5 text-muted">
                     The existing design engine selects a template, palette and relevant assets for
@@ -456,10 +456,10 @@ export default function AutomationWizard({
                 >
                   <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
                     <Sparkles size={16} strokeWidth={1.9} className="text-accent" />
-                    Fixed template
+                    Fixed Template
                   </span>
                   <span className="mt-2 block text-[11px] leading-5 text-muted">
-                    Keep one of the existing built-in templates and swap in the generated content.
+                    Keep one selected template for every Story while the content and layout-safe text fitting still adapt to each topic.
                   </span>
                 </button>
               </div>

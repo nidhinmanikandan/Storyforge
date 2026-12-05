@@ -16,7 +16,7 @@ const AUTO_PLAN_SETTINGS = {
   selectTemplate: true,
   selectAssets: true,
   selectPalette: true,
-  customizeTypography: false,
+  customizeTypography: true,
 }
 
 const APPLY_SETTINGS = {
@@ -24,7 +24,7 @@ const APPLY_SETTINGS = {
   selectTemplate: true,
   selectAssets: true,
   selectPalette: true,
-  customizeTypography: false,
+  customizeTypography: true,
 }
 
 const FIXED_SETTINGS = {
@@ -82,14 +82,42 @@ function applyStoryContent(design, content) {
 
 function topicVariationSeed(topic) {
   let hash = 2166136261
-  for (const character of topic) {
+  for (const character of String(topic || '')) {
     hash ^= character.codePointAt(0)
     hash = Math.imul(hash, 16777619)
   }
   return hash >>> 0
 }
 
-function fixedTemplateResult({ content, template, prompt }) {
+const MAX_AUTO_ATTEMPTS = 6
+
+function isAcceptedDesign(result, content) {
+  const validation = result?.validation
+  const errors = Array.isArray(validation?.errors) ? validation.errors : []
+  if (errors.length > 0) return false
+  // If the engine fell back to an unchanged/original design after adaptive failure,
+  // do not silently publish a default-looking placeholder.
+  if (result?.summary?.adaptiveApplied === false && result?.composition === null) return false
+  const layers = Array.isArray(result?.design?.layers) ? result.design.layers : []
+  const text = (role) =>
+    layers.find((layer) => layer?.type === 'text' && getContentRole(layer) === role)?.text || ''
+  if (content?.title && text('title') !== content.title) return false
+  if (content?.description && text('description') !== content.description) return false
+  if (content?.topic && text('topic') !== content.topic) return false
+  return true
+}
+
+function compositionSignature(result) {
+  const summary = result?.summary || {}
+  return [
+    summary.appliedComposition || result?.composition?.id || '',
+    summary.templateId || '',
+    summary.paletteId || result?.design?.palette || '',
+    ...(Array.isArray(summary.assetIds) ? summary.assetIds : []),
+  ].join('|')
+}
+
+function fixedTemplateResult({ content, template, prompt, variationSeed = 0, previousComposition = null }) {
   const design = migrateDocumentContentRoles(deepClone(template.document))
   const plan = {
     content,
@@ -109,7 +137,13 @@ function fixedTemplateResult({ content, template, prompt }) {
     prompt,
     assets: [],
     templates: [template],
+    variationSeed,
+    previousComposition,
   })
+}
+
+function candidatePrevious(lastFailure) {
+  return lastFailure?.candidate?.summary?.appliedComposition || null
 }
 
 /**
@@ -122,9 +156,18 @@ export function createStoryPipeline({
   generateDesignPlan = defaultGenerateDesignPlan,
   renderDesignToJpeg = defaultRenderDesignToJpeg,
 } = {}) {
-  return async function generateStory({ topic, config, signal }) {
+  return async function generateStory({
+    topic,
+    config,
+    signal,
+    variationSeed,
+    previousComposition = null,
+    previousSignatures = [],
+  }) {
     const content = contentForTopic(await generateContent(topic, { signal }), topic)
     const prompt = designPrompt(content)
+    const baseSeed = Number.isFinite(variationSeed) ? variationSeed : topicVariationSeed(topic)
+    const seenSignatures = new Set((Array.isArray(previousSignatures) ? previousSignatures : []).filter(Boolean))
     let result
 
     if (config.designMode === 'fixed') {
@@ -135,10 +178,39 @@ export function createStoryPipeline({
         error.code = 'AUTOMATION_TEMPLATE_MISSING'
         throw error
       }
-      result = fixedTemplateResult({ content, template, prompt })
+      let lastFailure = null
+      for (let attempt = 0; attempt < MAX_AUTO_ATTEMPTS; attempt += 1) {
+        const candidate = fixedTemplateResult({
+          content,
+          template,
+          prompt,
+          variationSeed: baseSeed + attempt * 101,
+          previousComposition: attempt === 0 ? previousComposition : null,
+        })
+        const signature = compositionSignature(candidate)
+        const accepted = isAcceptedDesign(candidate, content)
+        const repeated = signature && seenSignatures.has(signature)
+        if (accepted && (!repeated || attempt === MAX_AUTO_ATTEMPTS - 1)) {
+          result = candidate
+          result.summary = { ...(result.summary || {}), compositionSignature: signature, attempts: attempt + 1 }
+          break
+        }
+        lastFailure = { candidate, signature, repeated, accepted }
+      }
+      if (!result) {
+        const error = new Error(
+          !lastFailure?.accepted
+            ? 'The fixed template could not produce a valid poster for this topic after bounded retries.'
+            : 'The fixed template could not produce a sufficiently varied valid poster after bounded retries.',
+        )
+        error.code = !lastFailure?.accepted ? 'AUTOMATION_DESIGN_VALIDATION_FAILED' : 'AUTOMATION_DESIGN_VARIATION_FAILED'
+        error.status = 500
+        throw error
+      }
     } else {
       const baseDesign = createDefaultDocument()
       const context = buildAutomationDesignContext({ design: baseDesign, settings: AUTO_PLAN_SETTINGS })
+      // One Gemini design-plan request per story. Local engine handles bounded variations.
       const plan = await generateDesignPlan(
         {
           prompt,
@@ -151,20 +223,62 @@ export function createStoryPipeline({
       // Content is generated once above and reused for the poster so the same
       // text is never requested twice for one Story.
       plan.content = content
-      result = applyIntelligentDesign({
-        design: baseDesign,
-        plan,
-        settings: APPLY_SETTINGS,
-        style: 'auto',
-        prompt,
-        assets: context.assets,
-        templates: context.templates,
-        variationSeed: topicVariationSeed(topic),
-        previousComposition: null,
-      })
+
+      let lastFailure = null
+      for (let attempt = 0; attempt < MAX_AUTO_ATTEMPTS; attempt += 1) {
+        const candidate = applyIntelligentDesign({
+          design: baseDesign,
+          plan,
+          settings: APPLY_SETTINGS,
+          style: 'auto',
+          prompt,
+          assets: context.assets,
+          templates: context.templates,
+          variationSeed: baseSeed + attempt * 101,
+          previousComposition: attempt === 0 ? previousComposition : candidatePrevious(lastFailure),
+        })
+        const signature = compositionSignature(candidate)
+        const accepted = isAcceptedDesign(candidate, content)
+        const repeated = signature && seenSignatures.has(signature)
+        if (accepted && (!repeated || attempt === MAX_AUTO_ATTEMPTS - 1)) {
+          result = candidate
+          result.summary = { ...(result.summary || {}), compositionSignature: signature, attempts: attempt + 1 }
+          break
+        }
+        lastFailure = { candidate, signature, repeated, accepted }
+      }
+      if (!result) {
+        const error = new Error(
+          !lastFailure?.accepted
+            ? 'The AI design engine could not produce a valid poster for this topic after bounded retries.'
+            : 'The AI design engine could not produce a sufficiently varied valid poster after bounded retries.',
+        )
+        error.code = !lastFailure?.accepted ? 'AUTOMATION_DESIGN_VALIDATION_FAILED' : 'AUTOMATION_DESIGN_VARIATION_FAILED'
+        error.status = 500
+        throw error
+      }
     }
 
     const design = applyStoryContent(result.design, content)
+    // Final post-apply guard: fail rather than publish if validation reports hard errors.
+    const finalCheck = applyIntelligentDesign({
+      design,
+      plan: { content },
+      settings: { ...FIXED_SETTINGS, generateContent: true },
+      style: 'auto',
+      prompt,
+      assets: [],
+      templates: [],
+      variationSeed: baseSeed,
+      previousComposition: null,
+    })
+    if ((finalCheck?.validation?.errors || []).length > 0) {
+      const error = new Error('The final poster failed validation after content application.')
+      error.code = 'AUTOMATION_FINAL_VALIDATION_FAILED'
+      error.status = 500
+      throw error
+    }
+
     const image = validateStoryJpeg(await renderDesignToJpeg(design))
     return {
       content,

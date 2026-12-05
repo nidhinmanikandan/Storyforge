@@ -588,10 +588,24 @@ export function createAutomationService({
     await persist(draft)
 
     try {
+      const variation = automation.designMode === 'fixed'
+        ? { previousComposition: null, previousSignatures: [] }
+        : (() => {
+            const recent = draft.jobs
+              .filter((e) => e.automationId === automation.id && e.id !== job.id && e.preparedAt && e.designSummary)
+              .sort((a,b) => Date.parse(a.preparedAt) - Date.parse(b.preparedAt));
+            const previous = recent[recent.length - 1]?.designSummary || null;
+            return {
+              previousComposition: previous?.appliedComposition || previous?.compositionId || previous?.composition || null,
+              previousSignatures: recent.map((e) => e.designSummary?.compositionSignature).filter((v) => typeof v === 'string' && v).slice(-10),
+            };
+          })();
       const result = await storyPipeline({
         topic: job.topic,
         config: automation,
-        variationSeed: job.planIndex,
+        variationSeed: typeof job.planIndex === 'number' ? job.planIndex : undefined,
+        previousComposition: variation.previousComposition,
+        previousSignatures: variation.previousSignatures,
       })
       if (
         result?.content?.topic !== job.topic ||
@@ -620,6 +634,13 @@ export function createAutomationService({
       job.posterSha256 = imageSha256
       job.contentTitle = result.content?.title || null
       job.templateId = result.templateId || null
+      job.designSummary = {
+        appliedComposition: result.summary?.appliedComposition || result.summary?.compositionId || null,
+        templateId: result.summary?.templateId || result.templateId || null,
+        paletteId: result.summary?.paletteId || result.design?.palette || null,
+        assetIds: Array.isArray(result.summary?.assetIds) ? result.summary.assetIds.slice(0, 8) : [],
+        compositionSignature: result.summary?.compositionSignature || null,
+      }
       job.updatedAt = job.preparedAt
       job.nextAttemptAt = null
       job.error = null
@@ -632,6 +653,7 @@ export function createAutomationService({
         imageBytes: image.length,
         imageSha256,
         templateId: result.templateId || null,
+        composition: job.designSummary.appliedComposition,
       })
       return result
     } catch (error) {
