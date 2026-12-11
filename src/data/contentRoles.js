@@ -31,13 +31,28 @@ export function migrateDocumentContentRoles(document) {
   if (!document || !Array.isArray(document.layers)) return document
 
   let changed = false
-  const layers = document.layers.map((layer) => {
-    if (!layer || layer.type !== 'text') return layer
+  const layers = []
+  for (const layer of document.layers) {
+    if (!layer || layer.type !== 'text') {
+      layers.push(layer)
+      continue
+    }
+
+    // Remove the redundant visual category label; category data remains on the
+    // document/plan and is still used by the design engine.
+    if (layer.role === 'category' || getContentRole(layer) === 'category') {
+      changed = true
+      continue
+    }
+
     const contentRole = getContentRole(layer)
-    if (layer.contentRole === contentRole) return layer
+    if (layer.contentRole === contentRole) {
+      layers.push(layer)
+      continue
+    }
     changed = true
-    return { ...layer, contentRole }
-  })
+    layers.push({ ...layer, contentRole })
+  }
 
   return changed ? { ...document, layers } : document
 }

@@ -356,24 +356,18 @@ function rebalanceVerticalSpec(spec, content, style) {
 }
 
 function baseZones(content, style) {
-  const category = {
-    x: SAFE.left,
-    y: SAFE.top,
-    width: Math.round(SAFE_WIDTH * 0.58),
-    height: 56,
-    fontSize: TYPE_SCALE.labelMax,
-    textAlign: 'left',
-  }
+  // The only top header is the topic label, anchored to the top-right safe edge.
+  // Category remains part of content/data but is not rendered as a header layer.
+  const topicWidth = Math.round(SAFE_WIDTH * 0.38)
   const topic = {
-    x: SAFE.right - Math.round(SAFE_WIDTH * 0.38),
+    x: SAFE.right - topicWidth,
     y: SAFE.top,
-    width: Math.round(SAFE_WIDTH * 0.38),
+    width: topicWidth,
     height: 56,
     fontSize: TYPE_SCALE.labelMin,
     textAlign: 'right',
   }
   return {
-    category,
     topic,
     headline: headline(content.title, SAFE_WIDTH, 520, 150, TYPE_SCALE.displayMin, style, 'left'),
     body: bodyBox(content.description, SAFE.left, SAFE.top + 700, SAFE_WIDTH, 320, style),
@@ -425,7 +419,7 @@ function boldTypography(content, heroInput, style, options) {
     focalPoint: 'headline',
     zones,
     decorations: [{ kind: 'accent-bar', x: SAFE.left, y: SAFE.top - 24, width: 96, height: 6 }],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -471,7 +465,7 @@ function imageDominant(content, heroInput, style, _options) {
     focalPoint: 'illustration',
     zones,
     decorations: [],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -534,7 +528,7 @@ function minimalEditorial(content, heroInput, style, options) {
             height: zones.hero.height + 120,
           }]),
     ],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -599,7 +593,7 @@ function technical(content, heroInput, style, _options) {
         height: 120,
       },
     ],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -680,7 +674,7 @@ function swissGrid(content, heroInput, style, options) {
     focalPoint: options.primaryFocus === 'illustration' ? 'illustration' : 'headline',
     zones,
     decorations: [{ kind: 'divider-line', x: SAFE.left, y: SAFE.top + 100, width: SAFE_WIDTH, height: 3 }],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -727,7 +721,7 @@ function asymmetricalEditorial(content, heroInput, style, options) {
     focalPoint: 'headline',
     zones,
     decorations: [{ kind: 'accent-bar', x: SAFE.left, y: SAFE.top - 20, width: 72, height: 6 }],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -773,7 +767,7 @@ function abstractGeometric(content, heroInput, style, options) {
     decorations: [
       { kind: 'geometric-arc', x: background.x, y: Math.max(SAFE.top + 240, background.y), width: background.width, height: background.height },
     ],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -790,9 +784,9 @@ function splitComposition(content, heroInput, style, options) {
     roles: ['hero', 'text'],
   })
   const zones = baseZones(content, style)
-  // Labels occupy the top safe area; the hero starts below them so the two
-  // regions never share foreground space.
-  const labelBottom = SAFE.top + zones.category.height + SPACING[3]
+  // The top header label occupies the safe area; the hero starts below it so
+  // the two regions never share foreground space.
+  const labelBottom = SAFE.top + (zones.topic?.height || 56) + SPACING[3]
   const heroTop = Math.max(rows[0].y + shift, labelBottom)
   const box = heroRegion({
     aspectRatio: heroInput.aspectRatio,
@@ -822,7 +816,7 @@ function splitComposition(content, heroInput, style, options) {
     focalPoint: options.primaryFocus === 'headline' ? 'headline' : 'illustration',
     zones,
     decorations: [{ kind: 'divider-line', x: SAFE.left, y: rows[0].y + rows[0].height + 20, width: SAFE_WIDTH, height: 3 }],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
@@ -858,7 +852,7 @@ function minimalPremium(content, heroInput, style, options) {
     focalPoint: options.primaryFocus === 'illustration' ? 'illustration' : 'headline',
     zones,
     decorations: [],
-    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: zones.category.fontSize },
+    typeScale: { headline: zones.headline.fontSize, body: zones.body.fontSize, label: TYPE_SCALE.labelMin },
   }
 }
 
