@@ -18,11 +18,7 @@ createRoot(document.getElementById('root')).render(
           <Route path="/connect" element={<ConnectPage />} />
           <Route
             path="/editor"
-            element={
-              <RequireAuth>
-                <App />
-              </RequireAuth>
-            }
+            element={<App />}
           />
           <Route
             path="/automation"

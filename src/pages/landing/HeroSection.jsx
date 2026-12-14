@@ -16,7 +16,7 @@ const posterPositions = [
   'hero-poster hero-poster-mint',
 ]
 
-export default function HeroSection({ hasAccess }) {
+export default function HeroSection() {
   const heroRef = useRef(null)
 
   useEffect(() => {
@@ -97,20 +97,12 @@ export default function HeroSection({ hasAccess }) {
         </h1>
         <p className="hero-description">From your first idea to your next Instagram Story.</p>
         <div className="hero-actions">
-          {hasAccess ? (
-            <Link to="/editor" className="hero-primary">
-              Start creating <ArrowRight size={17} />
-            </Link>
-          ) : (
-            <a href={apiUrl('/api/auth/instagram/start')} className="hero-primary">
-              Start creating <ArrowRight size={17} />
-            </a>
-          )}
-          {hasAccess ? (
-            <Link to="/connect" className="hero-secondary"><Instagram size={16} /> Connect Instagram</Link>
-          ) : (
-            <a href={apiUrl('/api/auth/instagram/start')} className="hero-secondary"><Instagram size={16} /> Connect Instagram</a>
-          )}
+          <Link to="/editor" className="hero-primary">
+            Start creating <ArrowRight size={17} />
+          </Link>
+          <a href={apiUrl('/api/auth/instagram/start')} className="hero-secondary">
+            <Instagram size={16} /> Connect Instagram
+          </a>
         </div>
       </div>
 

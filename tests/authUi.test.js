@@ -20,11 +20,21 @@ test('landing page keeps the studio access and Instagram connection paths', () =
 
   assert.match(landing, /href: '#templates'/)
   assert.match(landing, /href: '#workflow'/)
-  assert.match(landing, /to="\/editor"/)
+  assert.match(landing, /<Link to="\/editor" className="landing-open-button">/)
   assert.match(landing, /\/api\/auth\/instagram\/start/)
   assert.match(hero, /Make stories/)
   assert.match(hero, /worth sharing\./)
+  assert.match(hero, /<Link to="\/editor" className="hero-primary">/)
   assert.match(hero, /\/api\/auth\/instagram\/start/)
+})
+
+test('editor route is directly accessible without the authentication guard', () => {
+  const main = readSource('../src/main.jsx')
+  const editorRoute = main.match(/<Route\s+path="\/editor"[\s\S]*?\/>/)?.[0]
+
+  assert.ok(editorRoute)
+  assert.match(editorRoute, /element=\{<App \/>/)
+  assert.ok(!editorRoute.includes('RequireAuth'))
 })
 
 test('editor navbar shows the connected account and exposes switch/logout actions', () => {

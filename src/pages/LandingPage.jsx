@@ -67,15 +67,9 @@ export default function LandingPage() {
                 <span>@{account.username || 'instagram'}</span>
               </span>
             )}
-            {hasAccess ? (
-              <Link to="/editor" className="landing-open-button">
-                Open Studio <ArrowUpRight size={15} />
-              </Link>
-            ) : (
-              <a href={apiUrl('/api/auth/instagram/start')} className="landing-open-button">
-                Open Studio <ArrowUpRight size={15} />
-              </a>
-            )}
+            <Link to="/editor" className="landing-open-button">
+              Open Studio <ArrowUpRight size={15} />
+            </Link>
             <button
               type="button"
               className="landing-menu-button"
@@ -103,7 +97,7 @@ export default function LandingPage() {
             <button type="button" onClick={dismissNotice}>Dismiss</button>
           </div>
         )}
-        <HeroSection hasAccess={hasAccess} />
+        <HeroSection />
         <TemplateGallery />
         <EditorShowcase />
         <HowItWorks hasAccess={hasAccess} />
