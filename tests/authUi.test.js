@@ -45,12 +45,12 @@ test('export publishing uses the session API and names the target account', () =
 
   assert.match(dialog, /Publishing to/)
   assert.match(dialog, /@\{username\}/)
-  assert.match(dialog, /fetch\('\/api\/instagram\/publish-story'/)
-  assert.match(dialog, /credentials: 'same-origin'/)
+  assert.match(dialog, /fetch\(apiUrl\('\/api\/instagram\/publish-story'\)/)
+  assert.match(dialog, /credentials: 'include'/)
   assert.match(dialog, /\/api\/auth\/instagram\/start\?reauth=1/)
   assert.ok(!dialog.includes('localhost:5000'))
 
-  assert.match(app, /const API_URL = '\/api\/generate'/)
+  assert.match(app, /const API_URL = apiUrl\('\/api\/generate'\)/)
   assert.ok(!app.includes('localhost:5000'))
 })
 
@@ -58,12 +58,26 @@ test('auth state is restored from the backend session instead of browser tokens'
   const provider = readSource('../src/auth/AuthProvider.jsx')
   const guard = readSource('../src/auth/RequireAuth.jsx')
 
-  assert.match(provider, /fetch\('\/api\/auth\/session'/)
-  assert.match(provider, /fetch\('\/api\/auth\/logout'/)
-  assert.match(provider, /credentials: 'same-origin'/)
+  assert.match(provider, /fetch\(apiUrl\('\/api\/auth\/session'\)/)
+  assert.match(provider, /fetch\(apiUrl\('\/api\/auth\/logout'\)/)
+  assert.match(provider, /credentials: 'include'/)
   assert.match(guard, /Navigate to="\/\?instagram=login_required"/)
   assert.match(guard, /legacyDevAccess/)
   assert.match(provider, /legacyDevAccess/)
   assert.ok(!provider.includes('localStorage'))
   assert.ok(!provider.includes('accessToken'))
+})
+
+test('API URLs use the configured backend base and route all Instagram links to it', () => {
+  const apiUrl = readSource('../src/utils/apiUrl.js')
+  const landing = readSource('../src/pages/LandingPage.jsx')
+  const hero = readSource('../src/pages/landing/HeroSection.jsx')
+  const howItWorks = readSource('../src/pages/landing/HowItWorks.jsx')
+  const connect = readSource('../src/pages/ConnectPage.jsx')
+
+  assert.match(apiUrl, /VITE_API_BASE_URL/)
+  assert.ok(apiUrl.includes("replace(/\\/+$/, '')"))
+  for (const source of [landing, hero, howItWorks, connect]) {
+    assert.match(source, /apiUrl\('\/api\/auth\/instagram\/start/)
+  }
 })

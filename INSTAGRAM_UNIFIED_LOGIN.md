@@ -31,18 +31,57 @@ SESSION_SECRET=<long random string, required in production>
 META_APP_ID=<Meta app id>
 META_APP_SECRET=<Meta app secret>
 INSTAGRAM_CONFIG_ID=<Facebook Login for Business configuration id>
-INSTAGRAM_REDIRECT_URI=https://<your-app-host>/api/auth/instagram/callback
+INSTAGRAM_REDIRECT_URI=https://<your-render-service>.onrender.com/api/auth/instagram/callback
 INSTAGRAM_GRAPH_API_VERSION=v27.0
 
 # At least one is required. Account IDs are preferred; usernames are a fallback.
 INSTAGRAM_ALLOWED_ACCOUNT_IDS=<comma-separated Instagram professional account ids>
 INSTAGRAM_ALLOWED_USERNAMES=<comma-separated usernames, @ optional>
 
-STORY_STUDIO_ORIGIN=https://<your-app-host>
+STORY_STUDIO_ORIGIN=https://<your-vercel-domain>
 ```
 
 The backend fails closed: if no allowlist is configured, login is refused. If a
 signed-in business has no allowlisted Instagram account, authorization is refused.
+
+## Vercel and Render deployment
+
+Set these variables for the production deployment (replace the example hosts with
+the exact deployed origins; do not add a trailing slash):
+
+**Vercel project → Settings → Environment Variables**
+
+```dotenv
+VITE_API_BASE_URL=https://<your-render-service>.onrender.com
+```
+
+Apply it to Production (and Preview too, if Preview deployments should connect to
+that backend), then redeploy. This URL is public and contains no credentials.
+
+**Render service → Environment**
+
+```dotenv
+NODE_ENV=production
+STORY_STUDIO_ORIGIN=https://<your-vercel-domain>
+INSTAGRAM_REDIRECT_URI=https://<your-render-service>.onrender.com/api/auth/instagram/callback
+SESSION_SECRET=<long-random-secret>
+META_APP_ID=<Meta-app-id>
+META_APP_SECRET=<Meta-app-secret>
+INSTAGRAM_CONFIG_ID=<Login-for-Business-configuration-id>
+INSTAGRAM_ALLOWED_ACCOUNT_IDS=<comma-separated-account-ids>
+```
+
+Keep the Meta app secret and `SESSION_SECRET` only in Render. The backend's CORS
+allowlist and OAuth completion redirects use `STORY_STUDIO_ORIGIN`. OAuth itself
+returns to the Render callback in `INSTAGRAM_REDIRECT_URI`; register that exact
+callback URL in both Meta redirect-URI settings. In Meta, set the website/app domain
+to the Vercel domain as appropriate.
+
+Also configure `GEMINI_API_KEY` on Render if story/design generation is enabled.
+`INSTAGRAM_GRAPH_API_VERSION` and `INSTAGRAM_ALLOWED_USERNAMES` are optional; the
+backend defaults the Graph version and account IDs are preferred. Render must also
+have a persistent/shared session store for multi-instance or restart-persistent
+sessions; the default in-memory store is suitable only for a single live process.
 
 ## Temporary legacy local-development mode
 
@@ -144,8 +183,9 @@ npm run dev
 ```
 
 Open the Vite URL. The landing page is `/`, the editor is `/editor`, and the account
-chooser is `/connect`. API calls are relative (`/api/...`) so the Vite proxy forwards
-cookies correctly.
+chooser is `/connect`. Leave `VITE_API_BASE_URL` unset locally to use the Vite
+`/api` proxy; set it to the backend origin only when intentionally testing direct
+cross-origin API requests.
 
 ## Security behavior
 
@@ -153,7 +193,8 @@ cookies correctly.
   10 minutes. The callback uses a timing-safe comparison.
 - Session IDs are regenerated after a successful authorization and when an account is
   selected.
-- Session cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
+- Session cookies are `HttpOnly` and `SameSite=Lax` in development; production
+  cross-origin API calls use `SameSite=None; Secure`.
 - State-changing endpoints (`/api/auth/instagram/select`, `/api/auth/logout`,
   `/api/instagram/publish-story`) require an allowed `Origin`.
 - `/api/generate`, `/api/design`, and `/api/instagram/publish-story` require an active

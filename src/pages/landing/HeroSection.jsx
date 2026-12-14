@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import gsap from 'gsap'
 import Instagram from '../../components/InstagramIcon'
 import StoryPoster from '../../components/StoryPoster'
+import { apiUrl } from '../../utils/apiUrl'
 import { heroTemplates } from './posterSet'
 
 const posterPositions = [
@@ -101,14 +102,14 @@ export default function HeroSection({ hasAccess }) {
               Start creating <ArrowRight size={17} />
             </Link>
           ) : (
-            <a href="/api/auth/instagram/start" className="hero-primary">
+            <a href={apiUrl('/api/auth/instagram/start')} className="hero-primary">
               Start creating <ArrowRight size={17} />
             </a>
           )}
           {hasAccess ? (
             <Link to="/connect" className="hero-secondary"><Instagram size={16} /> Connect Instagram</Link>
           ) : (
-            <a href="/api/auth/instagram/start" className="hero-secondary"><Instagram size={16} /> Connect Instagram</a>
+            <a href={apiUrl('/api/auth/instagram/start')} className="hero-secondary"><Instagram size={16} /> Connect Instagram</a>
           )}
         </div>
       </div>

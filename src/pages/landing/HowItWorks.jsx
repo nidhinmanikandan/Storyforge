@@ -1,5 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { apiUrl } from '../../utils/apiUrl'
 
 const steps = [
   {
@@ -40,7 +41,7 @@ export default function HowItWorks({ hasAccess }) {
         {hasAccess ? (
           <Link to="/editor">Open the studio <ArrowRight size={16} /></Link>
         ) : (
-          <a href="/api/auth/instagram/start">Connect Instagram <ArrowRight size={16} /></a>
+          <a href={apiUrl('/api/auth/instagram/start')}>Connect Instagram <ArrowRight size={16} /></a>
         )}
       </div>
     </section>

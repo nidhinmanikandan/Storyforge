@@ -4,14 +4,16 @@ import { createApp } from '../app.js'
 import {
   createInstagramAuth,
   filterAllowedAccounts,
+  getInstagramRedirectUri,
   InstagramAuthError,
 } from '../services/instagramAuth.js'
+import { sessionCookieOptions } from '../session.js'
 
 const baseEnv = {
   META_APP_ID: 'meta-app-id',
   META_APP_SECRET: 'meta-app-secret',
   INSTAGRAM_CONFIG_ID: 'login-config-id',
-  INSTAGRAM_REDIRECT_URI: 'https://studio.example.com/api/auth/instagram/callback',
+  INSTAGRAM_REDIRECT_URI: 'https://storyforge-api.onrender.com/api/auth/instagram/callback',
   INSTAGRAM_GRAPH_API_VERSION: 'v27.0',
   INSTAGRAM_ALLOWED_ACCOUNT_IDS: '111',
   STORY_STUDIO_ORIGIN: 'https://studio.example.com',
@@ -36,6 +38,53 @@ function sessionCookie(response) {
     .find((cookie) => cookie.startsWith('storystudio.sid='))
   return value || ''
 }
+
+test('production uses cross-site secure cookies and Render callback URLs', () => {
+  assert.deepEqual(
+    {
+      sameSite: sessionCookieOptions({ NODE_ENV: 'production' }).sameSite,
+      secure: sessionCookieOptions({ NODE_ENV: 'production' }).secure,
+    },
+    { sameSite: 'none', secure: true },
+  )
+  assert.equal(
+    getInstagramRedirectUri({
+      RENDER_EXTERNAL_URL: 'https://storyforge-api.onrender.com/',
+      STORY_STUDIO_ORIGIN: 'https://studio.example.com',
+    }),
+    'https://storyforge-api.onrender.com/api/auth/instagram/callback',
+  )
+  assert.equal(
+    getInstagramRedirectUri({
+      INSTAGRAM_REDIRECT_URI: baseEnv.INSTAGRAM_REDIRECT_URI,
+      RENDER_EXTERNAL_URL: 'https://storyforge-api.onrender.com',
+    }),
+    baseEnv.INSTAGRAM_REDIRECT_URI,
+  )
+})
+
+test('CORS allows the configured Vercel origin with credentials and rejects other origins', async () => {
+  const app = createApp({ env: { ...baseEnv, NODE_ENV: 'production' } })
+  await withServer(app, async (url) => {
+    const preflight = await fetch(`${url}/api/auth/logout`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: baseEnv.STORY_STUDIO_ORIGIN,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'x-requested-with',
+      },
+    })
+    assert.equal(preflight.status, 204)
+    assert.equal(preflight.headers.get('access-control-allow-origin'), baseEnv.STORY_STUDIO_ORIGIN)
+    assert.equal(preflight.headers.get('access-control-allow-credentials'), 'true')
+
+    const blocked = await fetch(`${url}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Origin: 'https://untrusted.example' },
+    })
+    assert.equal(blocked.status, 403)
+  })
+})
 
 test('Unified Login URL uses the business configuration and never exposes the app secret', () => {
   const auth = createInstagramAuth({ env: baseEnv })

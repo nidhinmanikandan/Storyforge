@@ -4,6 +4,7 @@ import { ArrowRight, Check, LoaderCircle, Sparkles } from 'lucide-react'
 import AccountAvatar from '../components/AccountAvatar'
 import Instagram from '../components/InstagramIcon'
 import { useAuth } from '../auth/AuthContext'
+import { apiUrl } from '../utils/apiUrl'
 
 export default function ConnectPage() {
   const navigate = useNavigate()
@@ -18,8 +19,8 @@ export default function ConnectPage() {
 
     const load = async () => {
       try {
-        const response = await fetch('/api/auth/instagram/pending', {
-          credentials: 'same-origin',
+        const response = await fetch(apiUrl('/api/auth/instagram/pending'), {
+          credentials: 'include',
           cache: 'no-store',
         })
         const payload = await response.json().catch(() => ({}))
@@ -48,9 +49,9 @@ export default function ConnectPage() {
     setSelectingId(accountId)
     setError('')
     try {
-      const response = await fetch('/api/auth/instagram/select', {
+      const response = await fetch(apiUrl('/api/auth/instagram/select'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'StoryStudio',
@@ -123,7 +124,7 @@ export default function ConnectPage() {
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <a
-                  href="/api/auth/instagram/start"
+                  href={apiUrl('/api/auth/instagram/start')}
                   className="flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-[12px] font-medium text-white transition-[filter] hover:brightness-95"
                 >
                   <Instagram size={15} strokeWidth={2.1} />
@@ -178,7 +179,7 @@ export default function ConnectPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
                 <a
-                  href="/api/auth/instagram/start?reauth=1"
+                  href={apiUrl('/api/auth/instagram/start?reauth=1')}
                   className="text-[11px] text-muted underline decoration-line underline-offset-4 transition-colors hover:text-ink"
                 >
                   Authorize a different Instagram account

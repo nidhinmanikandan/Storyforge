@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, Menu, Sparkles, X } from 'lucide-react'
 import AccountAvatar from '../components/AccountAvatar'
 import { useAuth } from '../auth/AuthContext'
+import { apiUrl } from '../utils/apiUrl'
 import HeroSection from './landing/HeroSection'
 import TemplateGallery from './landing/TemplateGallery'
 import EditorShowcase from './landing/EditorShowcase'
@@ -71,7 +72,7 @@ export default function LandingPage() {
                 Open Studio <ArrowUpRight size={15} />
               </Link>
             ) : (
-              <a href="/api/auth/instagram/start" className="landing-open-button">
+              <a href={apiUrl('/api/auth/instagram/start')} className="landing-open-button">
                 Open Studio <ArrowUpRight size={15} />
               </a>
             )}

@@ -1,11 +1,13 @@
-const BASE = '/api/automation'
+import { apiUrl } from './apiUrl'
+
+const BASE = apiUrl('/api/automation')
 
 async function request(path, { method = 'GET', body, signal } = {}) {
   let response
   try {
     response = await fetch(`${BASE}${path}`, {
       method,
-      credentials: 'same-origin',
+      credentials: 'include',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       signal,

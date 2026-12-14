@@ -23,8 +23,9 @@ import { applyIntelligentDesign } from './designEngine'
 
 import { isTypingTarget } from './utils/layerUtils'
 import { instantiateTemplateDocument } from './utils/templateUtils'
+import { apiUrl } from './utils/apiUrl'
 
-const API_URL = '/api/generate'
+const API_URL = apiUrl('/api/generate')
 
 export default function App() {
   const [topic, setTopic] = useState('')
@@ -134,7 +135,7 @@ export default function App() {
       try {
         response = await fetch(API_URL, {
           method: 'POST',
-          credentials: 'same-origin',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ topic: cleanTopic }),
         })

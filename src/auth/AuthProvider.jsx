@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './AuthContext'
+import { apiUrl } from '../utils/apiUrl'
 
 async function readSession() {
-  const response = await fetch('/api/auth/session', {
-    credentials: 'same-origin',
+  const response = await fetch(apiUrl('/api/auth/session'), {
+    credentials: 'include',
     cache: 'no-store',
   })
   if (!response.ok) return { authenticated: false }
@@ -58,9 +59,9 @@ export default function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
-    const response = await fetch('/api/auth/logout', {
+    const response = await fetch(apiUrl('/api/auth/logout'), {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: 'include',
       headers: { 'X-Requested-With': 'StoryStudio' },
     })
     if (!response.ok) {

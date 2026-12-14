@@ -36,7 +36,8 @@ export function getMetaAppOrigin(env = process.env) {
 export function getInstagramRedirectUri(env = process.env) {
   const configured = env.INSTAGRAM_REDIRECT_URI?.trim()
   if (configured) return configured
-  return `${getMetaAppOrigin(env)}/api/auth/instagram/callback`
+  const backendOrigin = (env.RENDER_EXTERNAL_URL || getMetaAppOrigin(env)).replace(/\/+$/, '')
+  return `${backendOrigin}/api/auth/instagram/callback`
 }
 
 export function getInstagramAuthConfig(env = process.env) {

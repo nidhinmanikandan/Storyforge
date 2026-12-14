@@ -1,4 +1,6 @@
-const DESIGN_API_URL = '/api/design'
+import { apiUrl } from './apiUrl'
+
+const DESIGN_API_URL = apiUrl('/api/design')
 
 export async function requestDesignPlan(payload, signal, onStage) {
   onStage?.('Analyzing topic')
@@ -7,7 +9,7 @@ export async function requestDesignPlan(payload, signal, onStage) {
   try {
     response = await fetch(DESIGN_API_URL, {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal,

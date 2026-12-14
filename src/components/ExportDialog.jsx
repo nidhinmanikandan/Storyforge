@@ -8,6 +8,7 @@ import {
   POSTER_HEIGHT,
   POSTER_WIDTH,
 } from '../utils/posterExport'
+import { apiUrl } from '../utils/apiUrl'
 
 async function createPublishRequestKey(blob) {
   const digest = new Uint8Array(await window.crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))
@@ -77,9 +78,9 @@ export default function ExportDialog({ design, onClose }) {
     try {
       const blob = await createPosterJpeg(svg)
       const idempotencyKey = await createPublishRequestKey(blob)
-      const response = await fetch('/api/instagram/publish-story', {
+      const response = await fetch(apiUrl('/api/instagram/publish-story'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: 'include',
         headers: {
           'Content-Type': 'image/jpeg',
           'Idempotency-Key': idempotencyKey,
@@ -161,7 +162,7 @@ export default function ExportDialog({ design, onClose }) {
             <p>{error}</p>
             {reconnect && (
               <a
-                href="/api/auth/instagram/start?reauth=1"
+                href={apiUrl('/api/auth/instagram/start?reauth=1')}
                 className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-2.5 py-1.5 text-[11px] text-ink transition-colors hover:border-accent"
               >
                 <Unplug size={12} strokeWidth={2} />

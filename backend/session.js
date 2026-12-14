@@ -57,10 +57,11 @@ export function getLegacyDevInstagram(env = process.env) {
 }
 
 export function sessionCookieOptions(env = process.env) {
+  const isProduction = env.NODE_ENV === 'production'
   return {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: env.NODE_ENV === 'production',
+    sameSite: isProduction ? 'none' : 'lax',
+    secure: isProduction,
     maxAge: SESSION_MAX_AGE_MS,
     path: '/',
   }
