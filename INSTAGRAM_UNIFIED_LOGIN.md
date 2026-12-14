@@ -56,13 +56,17 @@ VITE_API_BASE_URL=https://<your-render-service>.onrender.com
 ```
 
 Apply it to Production (and Preview too, if Preview deployments should connect to
-that backend), then redeploy. This URL is public and contains no credentials.
+that backend), then redeploy. This URL is public and contains no credentials. Add
+each Preview deployment's exact origin to Render's `STORY_STUDIO_ALLOWED_ORIGINS`
+if it also needs API access.
 
 **Render service → Environment**
 
 ```dotenv
 NODE_ENV=production
 STORY_STUDIO_ORIGIN=https://<your-vercel-domain>
+# Optional: comma-separated exact origins for additional Vercel Preview domains.
+STORY_STUDIO_ALLOWED_ORIGINS=https://<your-preview-domain>
 INSTAGRAM_REDIRECT_URI=https://<your-render-service>.onrender.com/api/auth/instagram/callback
 SESSION_SECRET=<long-random-secret>
 META_APP_ID=<Meta-app-id>
